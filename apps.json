@@ -103,12 +103,12 @@
      "track": "nightly",
      "releases": [
       {
-       "version": "nightly 2026-12-05",
-       "date": "2026-12-05",
-       "localizedDescription": "**Commit:** [5e25b29094b47cce3112de078d5cf63ac363bb8d](https://github.com/LiveContainer/LiveContainer/commit/5e25b29094b47cce3112de078d5cf63ac363bb8d)\n**Message:** show device model in sidestore info overlay, bump version\n\nThis is a nightly release [created automatically with GitHub Actions workflow](https://github.com/LiveContainer/LiveContainer/actions/runs/47486313520/attempts/1).",
+       "version": "nightly 2026-12-14",
+       "date": "2026-12-14",
+       "localizedDescription": "**Commit:** [5c4900e1f20d802c043646f55c93c66dcd131db0](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0)\n**Message:** fix #1794\n\nThis is a nightly release [created automatically with GitHub Actions workflow](https://github.com/LiveContainer/LiveContainer/actions/runs/49201207089/attempts/1).",
        "downloadURL": "https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer%2BSideStore.ipa",
-       "size": 22028267,
-       "sha256": "93b87a10032519c51a37b404a5fab6f35633aea80aa439443453952fcf93982c",
+       "size": 22030240,
+       "sha256": "5bf7e4c13be58faca00706fc9d89e6d31e6e87613a9a9f4bfafbe2d5ee619eaa",
        "baristore": {
         "warning": "Nightly builds are pre-release and may be unstable."
        }
@@ -166,12 +166,12 @@
      "track": "nightly",
      "releases": [
       {
-       "version": "nightly 2026-12-05",
-       "date": "2026-12-05",
-       "localizedDescription": "**Commit:** [5e25b29094b47cce3112de078d5cf63ac363bb8d](https://github.com/LiveContainer/LiveContainer/commit/5e25b29094b47cce3112de078d5cf63ac363bb8d)\n**Message:** show device model in sidestore info overlay, bump version\n\nThis is a nightly release [created automatically with GitHub Actions workflow](https://github.com/LiveContainer/LiveContainer/actions/runs/47486313520/attempts/1).",
+       "version": "nightly 2026-12-14",
+       "date": "2026-12-14",
+       "localizedDescription": "**Commit:** [5c4900e1f20d802c043646f55c93c66dcd131db0](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0)\n**Message:** fix #1794\n\nThis is a nightly release [created automatically with GitHub Actions workflow](https://github.com/LiveContainer/LiveContainer/actions/runs/49201207089/attempts/1).",
        "downloadURL": "https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer.ipa",
-       "size": 3073442,
-       "sha256": "9f31f32a0ac0aaccfc5f603403e7197a15a79b9269d76b4f29ca8a67bdedad7f",
+       "size": 3074007,
+       "sha256": "d609561df36f69bb3784704f4362f2cd8889cb9cdf3e7ff5eed5a1892568a9be",
        "baristore": {
         "warning": "Nightly builds are pre-release and may be unstable."
        }
@@ -230,12 +230,12 @@
      "track": "nightly",
      "releases": [
       {
-       "version": "nightly 2026-12-05",
-       "date": "2026-12-05",
-       "localizedDescription": "**Commit:** [5e25b29094b47cce3112de078d5cf63ac363bb8d](https://github.com/LiveContainer/LiveContainer/commit/5e25b29094b47cce3112de078d5cf63ac363bb8d)\n**Message:** show device model in sidestore info overlay, bump version\n\nThis is a nightly release [created automatically with GitHub Actions workflow](https://github.com/LiveContainer/LiveContainer/actions/runs/47486313520/attempts/1).",
+       "version": "nightly 2026-12-14",
+       "date": "2026-12-14",
+       "localizedDescription": "**Commit:** [5c4900e1f20d802c043646f55c93c66dcd131db0](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0)\n**Message:** fix #1794\n\nThis is a nightly release [created automatically with GitHub Actions workflow](https://github.com/LiveContainer/LiveContainer/actions/runs/49201207089/attempts/1).",
        "downloadURL": "https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer.ipa",
-       "size": 3073442,
-       "sha256": "9f31f32a0ac0aaccfc5f603403e7197a15a79b9269d76b4f29ca8a67bdedad7f",
+       "size": 3074007,
+       "sha256": "d609561df36f69bb3784704f4362f2cd8889cb9cdf3e7ff5eed5a1892568a9be",
        "baristore": {
         "warning": "Nightly builds are pre-release and may be unstable."
        }
@@ -294,12 +294,12 @@
      "track": "nightly",
      "releases": [
       {
-       "version": "nightly 2026-12-05",
-       "date": "2026-12-05",
-       "localizedDescription": "**Commit:** [5e25b29094b47cce3112de078d5cf63ac363bb8d](https://github.com/LiveContainer/LiveContainer/commit/5e25b29094b47cce3112de078d5cf63ac363bb8d)\n**Message:** show device model in sidestore info overlay, bump version\n\nThis is a nightly release [created automatically with GitHub Actions workflow](https://github.com/LiveContainer/LiveContainer/actions/runs/47486313520/attempts/1).",
+       "version": "nightly 2026-12-14",
+       "date": "2026-12-14",
+       "localizedDescription": "**Commit:** [5c4900e1f20d802c043646f55c93c66dcd131db0](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0)\n**Message:** fix #1794\n\nThis is a nightly release [created automatically with GitHub Actions workflow](https://github.com/LiveContainer/LiveContainer/actions/runs/49201207089/attempts/1).",
        "downloadURL": "https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer.ipa",
-       "size": 3073442,
-       "sha256": "9f31f32a0ac0aaccfc5f603403e7197a15a79b9269d76b4f29ca8a67bdedad7f",
+       "size": 3074007,
+       "sha256": "d609561df36f69bb3784704f4362f2cd8889cb9cdf3e7ff5eed5a1892568a9be",
        "baristore": {
         "warning": "Nightly builds are pre-release and may be unstable."
        }
