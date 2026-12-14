@@ -6,7 +6,14 @@ per trusted number, the devices, again; nowhere to send one), the same
 through BariStore's own HTTP client and GrandSlam's headers against a local
 server playing Apple's endpoints (1.3.0's text-message codes failed there:
 "'Headers' object is not iterable"), and the GrandSlam client against the
-Rust build's code (ORACLE, as in test_pairing.py).
+Rust build's code (ORACLE, as in test_pairing.py). Anisette servers on
+local ports: another server answering for an identity whose own server is
+down (issue 53), one that cannot use it passed over without losing it, a
+saved session's client info from another server, Manual asking only its
+server, and a sign-in whose URL bag fails saying so. A saved session that
+Apple refuses (its token, or the developer services' 1100) and one it could
+not be asked about; the store then asks for a new token, else the password,
+and does the task again.
 
     python3 -I tests/test_apple.py"""
 
@@ -20,13 +27,14 @@ import plistlib
 import subprocess
 import sys
 import threading
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402,F401  (a scratch BARISTORE_HOME)
-from baristore import crypto, http as bhttp, srp  # noqa: E402
-from baristore.apple import gsa  # noqa: E402
+from baristore import app as app_mod, crypto, http as bhttp, srp, state  # noqa: E402
+from baristore.apple import anisette, gsa, portal  # noqa: E402
 
 ORACLE = os.environ.get("ORACLE")
 
@@ -377,6 +385,314 @@ class SecondFactorOverHttp(unittest.TestCase):
             self.assertEqual(AppleOverHttp.seen[-1][2]["Content-Type"], "application/json")
         self.assertEqual(h.pairs, [("X-One", "1")])
         self.assertEqual(bhttp.Headers(h).pairs, h.pairs)
+
+
+MAC = "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+
+
+class AnisetteServer(http.server.BaseHTTPRequestHandler):
+    """An anisette v3 server on a local port: it computes headers from any
+    identity (`ok`), or refuses one its ADI did not make (`refuse`)."""
+
+    def log_message(self, *a):
+        pass
+
+    def answer(self, d):
+        body = _json(d)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.server.asked.append(self.path)
+        self.answer({"client_info": self.server.client_info, "user_agent": "akd/1.0"})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+        self.server.asked.append(self.path)
+        if self.server.mode == "refuse":
+            return self.answer({"result": "GetHeadersError",
+                                "message": "provision.adi.ADIException: not provisioned (-45061)"})
+        self.answer({"result": "Headers", "X-Apple-I-MD-M": "machine-" + body["identifier"],
+                     "X-Apple-I-MD": "otp", "X-Apple-I-MD-RINFO": "17106176"})
+
+
+def anisette_server(mode="ok", client_info=MAC):
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), AnisetteServer)
+    s.mode, s.client_info, s.asked = mode, client_info, []
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s, "http://127.0.0.1:%d" % s.server_address[1]
+
+
+def closed_port():
+    """An address nothing listens at: a server that does not answer."""
+    s = http.server.HTTPServer(("127.0.0.1", 0), AnisetteServer)
+    url = "http://127.0.0.1:%d" % s.server_address[1]
+    s.server_close()
+    return url
+
+
+class AnisetteFallback(unittest.TestCase):
+    def setUp(self):
+        self.servers = []
+        self.saved = (anisette.SERVERS, gsa.URL_BAG, gsa.SERVER_LIST)
+        self.down = closed_port()
+        self.refusing, self.refusing_url = self.start("refuse")
+        self.ok, self.ok_url = self.start()
+        self.other, self.other_url = self.start(client_info="<iMac20,1> <Mac OS X;13.5;22G74>")
+        anisette.SERVERS = [self.down, self.refusing_url, self.ok_url, self.other_url]
+        state.save_settings({"anisette": ""})
+
+    def tearDown(self):
+        anisette.SERVERS, gsa.URL_BAG, gsa.SERVER_LIST = self.saved
+        state.save_settings({"anisette": ""})
+        for s in self.servers:
+            s.shutdown()
+            s.server_close()
+
+    def start(self, mode="ok", client_info=MAC):
+        s, url = anisette_server(mode, client_info)
+        self.servers.append(s)
+        return s, url
+
+    def identity(self, server, claim=anisette.CURRENT_MAC, info=MAC):
+        """An identity `server` made, as sign-in leaves it."""
+        a = anisette.Anisette.for_claim(server, {"client_info": info, "user_agent": "akd/1.0"}, claim)
+        a.adi_pb = b"provisioned"
+        a._save()
+        return a
+
+    def test_another_server_answers_while_the_identity_s_own_is_down(self):
+        a = self.identity(self.down)
+        h = a.headers(gsa.http_client(), None)
+        # The same identity, from the first server that can use it; the one
+        # that cannot (another ADI) was passed over, and nothing was forgotten.
+        self.assertEqual(h.machine_id, "machine-" + base64.b64encode(a.keychain_id).decode())
+        self.assertEqual(a.via, self.ok_url)
+        self.assertEqual(self.refusing.asked, ["/v3/get_headers"])
+        self.assertEqual(anisette.Anisette(self.down, a.info).adi_pb, b"provisioned")
+        # It stays the one asked, in a later run too.
+        a.headers(gsa.http_client(), None)
+        anisette.Anisette(self.down, a.info).headers(gsa.http_client(), None)
+        self.assertEqual(self.refusing.asked, ["/v3/get_headers"])
+        self.assertEqual(self.ok.asked, ["/v3/get_headers"] * 3)
+
+    def test_only_the_identity_s_own_server_can_say_it_is_lost(self):
+        a = self.identity(self.refusing_url)
+        gs = GrandSlamOverHttp(self.down)
+        with self.assertRaises(RuntimeError):     # forgotten, then provisioning (no socket here) fails
+            a.headers(gsa.http_client(), gs)
+        self.assertIsNone(anisette.Anisette(self.refusing_url, a.info).adi_pb)
+        self.assertEqual(self.ok.asked, [])
+
+    def test_nothing_answers(self):
+        anisette.SERVERS = [self.down, self.refusing_url]
+        a = self.identity(self.down)
+        with self.assertRaises(RuntimeError) as e:
+            a.headers(gsa.http_client(), None)
+        self.assertIn(self.down, str(e.exception))
+        self.assertEqual(anisette.Anisette(self.down, a.info).adi_pb, b"provisioned")
+
+    def test_manual_asks_only_its_server(self):
+        self.assertEqual(anisette.fallbacks(self.down), [self.refusing_url, self.ok_url, self.other_url])
+        state.save_settings({"anisette": self.other_url})
+        self.assertEqual(anisette.fallbacks(self.down), [self.other_url])
+        self.assertEqual(anisette.fallbacks(self.other_url), [])
+
+    def test_a_saved_session_s_client_info_from_another_server(self):
+        client = gsa.http_client()
+        # The current-Mac claim: any server naming a Mac gives the same identity.
+        self.identity(self.down)
+        adv = anisette.advertised_for(client, self.down, anisette.CURRENT_MAC)
+        self.assertEqual(adv["client_info"], MAC)
+        # The advertised claim: only a server advertising the info the
+        # identity was made under.
+        self.identity(self.down, anisette.ADVERTISED, "<iMac20,1> <Mac OS X;13.5;22G74>")
+        adv = anisette.advertised_for(client, self.down, anisette.ADVERTISED)
+        self.assertEqual(adv["client_info"], "<iMac20,1> <Mac OS X;13.5;22G74>")
+        anisette.SERVERS = [self.down, self.ok_url]
+        with self.assertRaises(RuntimeError) as e:
+            anisette.advertised_for(client, self.down, anisette.ADVERTISED)
+        self.assertIn(self.down, str(e.exception))
+
+    def test_a_sign_in_without_apple_s_url_bag_says_so(self):
+        gsa.URL_BAG, gsa.SERVER_LIST = closed_port() + "/lookup", closed_port() + "/servers.json"
+        anisette.SERVERS = [self.ok_url, self.other_url]
+        with self.assertRaises(gsa.Other) as e:
+            gsa.login("someone@example.com", "password", lambda p: None, lambda s: None, gsa.http_client())
+        self.assertIn("connection refused", str(e.exception))
+        self.assertNotIn("anisette", str(e.exception))
+        # Both claims on the first server; no other server is asked.
+        self.assertEqual(self.ok.asked, ["/v3/client_info"])
+        self.assertEqual(self.other.asked, [])
+        # One failure is enough to say it: a chosen server that is no Mac
+        # has one claim.
+        _, pc = self.start(client_info="<PC> <Windows;6.2(0,0);9200>")
+        state.save_settings({"anisette": pc})
+        with self.assertRaises(gsa.Other) as e:
+            gsa.login("someone@example.com", "password", lambda p: None, lambda s: None, gsa.http_client())
+        self.assertIn("connection refused", str(e.exception))
+
+
+class SavedSession(unittest.TestCase):
+    def setUp(self):
+        self.real = (gsa.GrandSlam, gsa.app_token, anisette.advertised, gsa.resume)
+        gsa.Account("someone@example.com", "000123", "token", b"k" * 32, b"c").save()
+
+    def tearDown(self):
+        gsa.GrandSlam, gsa.app_token, anisette.advertised, gsa.resume = self.real
+        for name in ("account.plist", "anisette-server"):
+            try:
+                os.remove(state.path(name))
+            except OSError:
+                pass
+
+    def test_apple_refusing_it_and_apple_not_asked(self):
+        gsa._save_route("https://down.example", anisette.CURRENT_MAC, {"client_info": MAC, "user_agent": "akd/1.0"})
+        self.assertEqual(gsa.saved_route()[2], {"client_info": MAC, "user_agent": "akd/1.0"})
+        made = []
+        gsa.GrandSlam = lambda server, adv, claim: made.append((server, adv["client_info"], claim))
+
+        def asked(client, server):
+            raise AssertionError("the route keeps what the server advertised")
+        anisette.advertised = asked
+        for error, ended in ((gsa.Refused("Apple error -22406 invalid"), True),
+                             (gsa.WrongPassword("-22406 Your Apple ID or password was entered incorrectly."), True),
+                             (gsa.IdentityRefused("-80045"), True),
+                             (gsa.Refused("app token refused: {}"), True),
+                             (gsa.Other("https://ani3.stikstore.app: it did not answer in time"), False),
+                             (gsa.Stop("Apple locked this Apple Account"), False),
+                             (gsa.ServiceRefused("HTTP 503"), False)):
+            def refuse(gs, account, error=error):
+                raise error
+            gsa.app_token = refuse
+            with self.assertRaises(gsa.SessionEnded if ended else RuntimeError) as e:
+                gsa.resume()
+            self.assertEqual(isinstance(e.exception, gsa.SessionEnded), ended, error)
+        self.assertEqual(made[0], ("https://down.example", MAC, anisette.CURRENT_MAC))
+
+    def test_a_route_from_before_1_4_4(self):
+        state.write_private(state.path("anisette-server"), "https://ani3.stikstore.app\ncurrent-mac")
+        self.assertEqual(gsa.saved_route(), ("https://ani3.stikstore.app", anisette.CURRENT_MAC, None))
+
+    def test_the_developer_services_ending_it(self):
+        class Reply:
+            def __init__(self, status, body):
+                self.status, self.body = status, body
+
+            def read(self):
+                return self.body
+
+        class Gs:
+            base_headers = gsa.GrandSlam.base_headers
+            info = {"client_info": MAC, "user_agent": "akd/1.0"}
+
+            def __init__(self, reply):
+                self.http = type("Http", (), {"post": lambda _, url, **kw: reply})()
+
+            def portal_headers(self):
+                return anisette.Headers("machine", "otp", "17106176", "device-id")
+
+        expired = plistlib.dumps({"resultCode": 1100, "resultString": "Your session has expired. Please log in."})
+        for reply in (Reply(200, expired), Reply(401, b"Unauthorized")):
+            account = gsa.Account.load()
+            with self.assertRaises(portal.SessionEnded):
+                portal.Portal(Gs(reply), account).call("listTeams")
+            self.assertTrue(account.ended)
+        account = gsa.Account.load()
+        with self.assertRaises(portal.PortalError) as e:
+            portal.Portal(Gs(Reply(200, plistlib.dumps({"resultCode": 35, "userString": "Invalid name"}))),
+                          account).call("listTeams")
+        self.assertNotIsInstance(e.exception, portal.SessionEnded)
+        self.assertFalse(account.ended)
+
+    def store(self, answer, renews):
+        """A store whose session the developer services refuse at a task's
+        first run; `renews`: whether Apple gives the saved session a new
+        token. What it asked and whom it signed in are recorded."""
+        store, self.asked, self.signed, self.runs = app_mod.App(), [], [], []
+        store.i["setup"]["email"] = "someone@example.com"
+        store.apple_pair = (None, fresh_account())
+
+        def ask(kind, title, message, options=()):
+            self.asked.append((kind, message))
+            return answer
+        store.ask = ask
+
+        def resume():
+            if not renews:
+                raise gsa.SessionEnded("-22406")
+            return None, fresh_account()
+        gsa.resume = resume
+        store.login = lambda email, password, again=False: (
+            self.signed.append((email, password, again)), setattr(store, "apple_pair", (None, fresh_account())))
+        return store
+
+    def job(self, store):
+        self.runs.append(1)
+        account = store.apple()[1]
+        if len(self.runs) == 1:
+            account.ended = True                 # as Portal.call marks it
+            raise app_mod.TaskError("Not refreshed: A: Your session has expired. Please log in. (Apple code 1100)")
+        return "All apps are refreshed."
+
+    def test_a_new_token_first(self):
+        store = self.store(None, renews=True)
+        self.assertEqual(store.run_job(self.job), "All apps are refreshed.")
+        self.assertEqual((len(self.runs), self.asked, self.signed), (2, [], []))
+        # The refused token was marked stale before Apple was asked for another.
+        self.assertEqual(gsa.Account.load().xcode_expiry_ms, 0)
+
+    def test_else_the_password(self):
+        store = self.store("password", renews=False)
+        self.assertEqual(store.run_job(self.job), "All apps are refreshed.")
+        self.assertEqual([k for k, _ in self.asked], ["password"])
+        self.assertIn("someone@example.com", self.asked[0][1])
+        self.assertEqual(self.signed, [("someone@example.com", "password", True)])
+
+    def test_cancelled_or_from_a_shortcut(self):
+        store = self.store(None, renews=False)
+        with self.assertRaises(app_mod.TaskError) as e:
+            store.run_job(self.job)
+        self.assertEqual(str(e.exception), "Apple ended the saved sign-in. Sign in again in Options.")
+        self.assertEqual((len(self.runs), self.signed), (1, []))
+
+    def test_refused_at_the_start_asks_at_once(self):
+        store = self.store(None, renews=False)
+        store.apple_pair = None
+        resumed = []
+        real = gsa.resume
+        gsa.resume = lambda: (resumed.append(1), real())[1]
+        with self.assertRaises(app_mod.TaskError):
+            store.run_job(lambda a: a.apple())
+        self.assertEqual((len(resumed), [k for k, _ in self.asked]), (1, ["password"]))
+
+    def test_other_failures_are_not_a_sign_in(self):
+        store = self.store("password", renews=True)
+        store.apple_pair[1].ended = True         # refused before this task, which needs no Apple ID
+
+        def fails(a):
+            self.runs.append(1)
+            raise app_mod.TaskError("This device is not paired yet.")
+        with self.assertRaises(app_mod.TaskError):
+            store.run_job(fails)
+        self.assertEqual((len(self.runs), self.asked), (1, []))
+        # And a network failure is said as one: nothing is asked.
+        store.apple_pair = None
+        gsa.resume = lambda: (_ for _ in ()).throw(RuntimeError("gsa.apple.com: it did not answer in time"))
+        with self.assertRaises(app_mod.TaskError) as e:
+            store.run_job(lambda a: a.apple())
+        self.assertEqual(str(e.exception), "Couldn't check the saved sign-in (gsa.apple.com: it did not answer in "
+                                           "time). Try again.")
+        self.assertEqual(self.asked, [])
+
+
+def fresh_account():
+    a = gsa.Account.load()
+    a.xcode_expiry_ms = int(time.time() * 1000) + 3600 * 1000
+    return a
 
 
 if __name__ == "__main__":

@@ -9,7 +9,15 @@ servers are used; the Mac older than 10.13 the macOS-library servers name
 is answered with -23782/-22406 for some accounts and refused the text
 message for others, so sign-in reports a current Mac first. An identity is
 provisioned under the client info it signs in with, so each (server,
-client info) pair keeps its own identity."""
+client info) pair keeps its own identity.
+
+The v3 servers keep nothing: an identity is its keychain identifier and
+`adi_pb`, kept here, and a server on the same ADI computes the same machine
+from them (2026-12-12: one made on ani3.stikstore.app gave the same
+X-Apple-I-MD-M on five of the other six servers, and Apple took their
+headers). So when the server that made an identity does not answer, another
+one is asked for its headers and the saved session goes on (issue 53: ani3
+did not answer, and every task said so)."""
 
 import base64
 import hashlib
@@ -67,6 +75,16 @@ def added():
     return out
 
 
+def fallbacks(server):
+    """The servers asked for the headers of an identity `server` made when it
+    does not answer: in Manual (a server chosen in Options) only that one,
+    else BariStore's others."""
+    c = chosen()
+    if c:
+        return [c] if c != server else []
+    return [s for s in SERVERS if s != server]
+
+
 def android_adi(info):
     c = info["client_info"].strip()
     return any(c.startswith(s) for s in STOCK_CLIENTS) or "<Android;" in c
@@ -91,6 +109,11 @@ def mac_version(client):
 # different times, so sign-in rotates through them (gsa.login).
 CURRENT_MAC, ADVERTISED = "current-mac", "advertised"
 CLAIMS = (CURRENT_MAC, ADVERTISED)
+
+
+def fits(adv, claim):
+    """Only a server naming a Mac can claim another."""
+    return claim != CURRENT_MAC or mac_version(adv["client_info"]) is not None
 
 
 def claim_info(claim, advertised):
@@ -118,6 +141,26 @@ def advertised(client, server):
     return info
 
 
+def advertised_for(client, server, claim):
+    """What `server` advertises, for a saved session from before its route
+    kept it; when it does not answer, what a fallback advertises if `claim`
+    with it gives an identity `server` made here."""
+    try:
+        return advertised(client, server)
+    except RuntimeError as e:
+        first = e
+    log("anisette: %s" % first)
+    for other in fallbacks(server):
+        try:
+            adv = advertised(client, other)
+        except RuntimeError as e:
+            log("anisette: %s" % e)
+            continue
+        if fits(adv, claim) and Anisette(server, claim_info(claim, adv)).adi_pb is not None:
+            return adv
+    raise first
+
+
 class Headers:
     def __init__(self, machine_id, otp, routing_info, device_id):
         self.machine_id, self.otp, self.routing_info, self.device_id = machine_id, otp, routing_info, device_id
@@ -135,7 +178,8 @@ class Headers:
 
 class Anisette:
     def __init__(self, server, info):
-        self.server = server
+        self.server = server      # made the identity, names its file, provisions
+        self.via = server         # the server that answered last, kept with the identity
         self.info = info
         self.keychain_id = os.urandom(16)
         self.adi_pb = None
@@ -144,6 +188,8 @@ class Anisette:
                 d = plistlib.load(f)
             if len(d["keychain_identifier"]) == 16 and d["adi_pb"]:
                 self.keychain_id, self.adi_pb = bytes(d["keychain_identifier"]), bytes(d["adi_pb"])
+            if d.get("via") in fallbacks(server):
+                self.via = d["via"]
         except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException):
             pass
 
@@ -151,7 +197,7 @@ class Anisette:
     def for_claim(cls, server, adv, claim):
         """None when the claim does not fit: only a server naming a Mac can
         claim another."""
-        if claim == CURRENT_MAC and mac_version(adv["client_info"]) is None:
+        if not fits(adv, claim):
             return None
         return cls(server, claim_info(claim, adv))
 
@@ -177,6 +223,8 @@ class Anisette:
         d = {"keychain_identifier": self.keychain_id}
         if self.adi_pb:
             d["adi_pb"] = self.adi_pb
+        if self.via != self.server:
+            d["via"] = self.via
         try:
             state.write_private(self.state_path(), plistlib.dumps(d, fmt=plistlib.FMT_XML))
         except OSError:
@@ -192,7 +240,7 @@ class Anisette:
                     "adi_pb": base64.b64encode(self.adi_pb).decode()}
             if sim is not None:
                 body.update({"sim": sim, "device_id": self.device_id(), "md_lu": self.local_user()})
-            reply = self._get_headers(client, body)
+            reply = self._ask(client, body)
             if reply.get("result") == "Headers":
                 return Headers(str(reply.get("X-Apple-I-MD-M") or ""), str(reply.get("X-Apple-I-MD") or ""),
                                str(reply.get("X-Apple-I-MD-RINFO") or "17106176"), self.device_id())
@@ -204,15 +252,41 @@ class Anisette:
             raise RuntimeError("anisette server refused: %s" % message)
         raise RuntimeError("anisette provisioning kept failing")
 
-    def _get_headers(self, client, body):
+    def _ask(self, client, body):
+        """The reply of the server that answered last, else of the identity's
+        own server, else of a fallback, which stays the one asked (kept with
+        the identity, so the next run asks it first). Only the identity's own
+        server can say it is lost (-45061): another that refuses it (a
+        different ADI) is passed over."""
+        order = [self.via] + [s for s in [self.server] + fallbacks(self.server) if s != self.via]
+        first = None
+        for server in order:
+            try:
+                reply = self._get_headers(client, server, body)
+            except RuntimeError as e:
+                log("anisette: %s" % e)
+                first = first or e
+                continue
+            if server != self.server and reply.get("result") != "Headers":
+                log("anisette: %s cannot use this identity: %s" % (server, reply.get("message") or reply))
+                continue
+            if server != self.via:
+                log("anisette: %s answers for %s's identity" % (server, self.server))
+                self.via = server
+                if self.adi_pb is not None:
+                    self._save()
+            return reply
+        raise first
+
+    def _get_headers(self, client, server, body):
         """POST /v3/get_headers; a 5xx is asked again twice (servers have
         answered one request in three with 502 at times)."""
         for asked in range(1, 4):
             try:
-                r = client.post(self.server + "/v3/get_headers", json=body, timeout=20)
+                r = client.post(server + "/v3/get_headers", json=body, timeout=20)
                 if r.status >= 500 and asked < 3:
                     r.read()
-                    log("anisette: %s answered %d; asking again" % (self.server, r.status))
+                    log("anisette: %s answered %d; asking again" % (server, r.status))
                     time.sleep(1)
                     continue
                 if not r.ok:
@@ -220,8 +294,8 @@ class Anisette:
                 reply = r.json()
                 return reply if isinstance(reply, dict) else {}
             except http.HttpError as e:
-                raise RuntimeError("%s: %s" % (self.server, e)) from e
-        raise RuntimeError("%s: no answer" % self.server)
+                raise RuntimeError("%s: %s" % (server, e)) from e
+        raise RuntimeError("%s: no answer" % server)
 
     def _provision(self, gs):
         start, finish = gs.url("midStartProvisioning"), gs.url("midFinishProvisioning")
