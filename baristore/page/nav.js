@@ -149,14 +149,15 @@ const OPEN = {};
 
 // ---------------------------------------------------------------- slides: one layer over another
 /** A page (`top`) moving over the one under it, by transform alone: `x` is how far it is out (0: it covers the
- *  one under, `width()`: gone). A swipe moves it; let go, a spring takes it the rest of the way, and a touch catches
- *  it again wherever it is. Kinds: push and back (pages), exit (the store over the exit screen), close (the exit
- *  screen going). */
+ *  one under, `width()`: gone). A finger moves it frame by frame; let go, or opened or closed by a tap, WebKit
+ *  takes it the rest of the way (a Web Animation of its transform, drawn apart from the page's own work: smooth
+ *  while the page draws, owner after alpha.1), and a touch catches it again wherever it is. Kinds: push and back
+ *  (pages), exit (the store over the exit screen), close (the exit screen going). */
 let slide = null;
 const width = () => views().clientWidth || innerWidth;
 function startSlide(kind, top, under, from, to, then) {
   finishSlide();
-  slide = { kind, top, under, x: from, v: 0, to, then, w: kind === "exit" || kind === "close" ? innerWidth : width(), frame: 0, at: 0 };
+  slide = { kind, top, under, x: from, v: 0, to, then, w: kind === "exit" || kind === "close" ? innerWidth : width(), frame: 0, anims: null };
   top.classList.add("moving");
   if (under) { if (under.hidden) showLayer(under); under.classList.add("under"); }
   document.body.classList.add("sliding");
@@ -165,50 +166,73 @@ function startSlide(kind, top, under, from, to, then) {
   place();
   if (to !== null) animate();
 }
-/** Puts the layers where `slide.x` says: the one under comes in from a third of the way, a little darker. */
-function place() {
-  const d = slide, k = d.x / d.w, s = sign();
-  d.top.style.transform = `translate3d(${s * d.x}px,0,0)`;
-  if (d.under) {
-    d.under.style.transform = `translate3d(${s * (d.x - d.w) * 0.3}px,0,0)`;
-    const shade = d.under.querySelector(":scope > .shade");
-    if (shade) shade.style.opacity = String((1 - k) * 0.12);
-  }
-  // The tab bar comes back with a tab's home (it is a tab's home's only).
-  if (document.body.classList.contains("tabslide")) {
-    const tabs = $("#tabs");
-    tabs.style.opacity = String(k);
-    tabs.style.transform = `translate3d(0,${(1 - k) * 24}px,0)`;
-  }
+/** Where each moving part is with the top layer `x` out: the one under comes in from a third of the way, a little
+ *  darker; the tab bar comes back with a tab's home (it is a tab's home's only). */
+function poses(x) {
+  const d = slide, k = x / d.w, s = slideSign(d);
+  return { top: `translate3d(${s * x}px,0,0)`, under: `translate3d(${s * (x - d.w) * 0.3}px,0,0)`, shade: String((1 - k) * 0.12),
+    tabs: String(k), tabsUp: `translate3d(0,${(1 - k) * 24}px,0)` };
 }
+/** The way a slide goes out: a page's toward the back side; the exit screen's to the right in every language, as
+ *  WebKit's and a-Shell's swipes at the screen's edges. */
+const slideSign = (d) => d.kind === "exit" || d.kind === "close" ? 1 : sign();
+/** The moving parts: [element, {its style property: its pose}]. */
+function slideParts() {
+  const d = slide, out = [[d.top, { transform: "top" }]];
+  if (d.under) {
+    out.push([d.under, { transform: "under" }]);
+    const shade = d.under.querySelector(":scope > .shade");
+    if (shade) out.push([shade, { opacity: "shade" }]);
+  }
+  if (document.body.classList.contains("tabslide")) out.push([$("#tabs"), { opacity: "tabs", transform: "tabsUp" }]);
+  return out;
+}
+function place() {
+  const p = poses(slide.x);
+  for (const [el, props] of slideParts()) for (const [prop, pose] of Object.entries(props)) el.style[prop] = p[pose];
+}
+/** The rest of the way: about a third of a second for a whole width, quicker when the finger let go fast toward
+ *  where it goes (the curve starts at the finger's speed: its slope at the start is EASE_START). */
+const EASE = "cubic-bezier(0.25, 0.9, 0.3, 1)", EASE_START = 3.6;
 function animate() {
   const d = slide;
-  if (!d || d.frame) return;
-  d.at = performance.now();
-  const step = (now) => {
-    if (slide !== d) return;
-    const dt = Math.min(0.032, (now - d.at) / 1000);
-    d.at = now;
-    // A critically damped spring (about 0.3 s), which starts at the finger's speed.
-    const k = 320, c = 2 * Math.sqrt(k);
-    d.v += (-k * (d.x - d.to) - c * d.v) * dt;
-    d.x += d.v * dt;
-    if (Math.abs(d.x - d.to) < 0.5 && Math.abs(d.v) < 30) { d.x = d.to; place(); endSlide(); return; }
-    place();
-    d.frame = requestAnimationFrame(step);
-  };
-  d.frame = requestAnimationFrame(step);
+  if (!d || d.anims) return;
+  if (d.frame) { cancelAnimationFrame(d.frame); d.frame = 0; }
+  const from = d.x, dist = Math.abs(d.to - from);
+  if (dist < 0.5) { d.x = d.to; place(); endSlide(); return; }
+  let ms = 140 + 240 * dist / d.w;
+  const toward = (d.to - from) * d.v > 0 ? Math.abs(d.v) : 0;
+  if (toward > 200) ms = Math.min(ms, EASE_START * dist * 1000 / toward);
+  ms = Math.max(150, Math.min(420, ms));
+  const a = poses(from), b = poses(d.to);
+  d.x = d.to;
+  d.anims = slideParts().map(([el, props]) => {
+    const k0 = {}, k1 = {};
+    for (const [prop, pose] of Object.entries(props)) { k0[prop] = a[pose]; k1[prop] = b[pose]; el.style[prop] = b[pose]; }
+    return el.animate([k0, k1], { duration: ms, easing: EASE });
+  });
+  d.anims[0].onfinish = () => { if (slide === d && d.anims) { d.anims = null; endSlide(); } };
 }
-/** The slide stopped where it is (a touch caught it). */
+/** The slide stopped where it is (a touch caught it): where its animation had taken it. */
 function holdSlide() {
-  if (slide?.frame) { cancelAnimationFrame(slide.frame); slide.frame = 0; }
+  const d = slide;
+  if (!d) return;
+  if (d.frame) { cancelAnimationFrame(d.frame); d.frame = 0; }
+  if (!d.anims) return;
+  const x = new DOMMatrixReadOnly(getComputedStyle(d.top).transform).m41 * sign();
+  for (const a of d.anims) a.cancel();
+  d.anims = null;
+  d.x = Math.max(0, Math.min(d.w, x));
+  place();
 }
 /** A slide on its way ends at once (a new page or a tab asked meanwhile). */
 function finishSlide() {
-  if (!slide) return;
-  holdSlide();
-  if (slide.to === null) slide.to = 0;
-  slide.x = slide.to;
+  const d = slide;
+  if (!d) return;
+  if (d.frame) { cancelAnimationFrame(d.frame); d.frame = 0; }
+  if (d.anims) { for (const a of d.anims) a.cancel(); d.anims = null; }
+  if (d.to === null) d.to = 0;
+  d.x = d.to;
   endSlide();
 }
 function endSlide() {
@@ -230,16 +254,19 @@ function endSlide() {
 }
 
 // ---------------------------------------------------------------- swipes
-/** A swipe toward the back side, anywhere on the page, goes back a page; at a tab's home it brings the exit screen;
- *  on the exit screen it quits, and one the other way goes back to the store. The direction is told in the first
- *  10 px: up or down is the page's scroll. What moves sideways itself (an open source's row, the tab bar, sliders,
- *  a field being typed in) keeps its swipe, but from the screen's edge; a row that scrolls sideways (screenshots,
- *  a shelf, chips) keeps it unless it is at its start and the swipe goes toward the back. Nothing moves while an
- *  alert, a menu, a question, a task's square, pairing or the screenshots are open (owner, S10): they close with
- *  their buttons. */
+/** A swipe toward the back side, from anywhere on a page over a tab's home, goes back a page. At a tab's home it
+ *  does nothing: the exit screen comes from the screen's edge alone, WebKit's own swipe (below). On the exit
+ *  screen one toward the back side quits, one the other way goes back to the store. A swipe is told sideways once
+ *  the finger moved 16 px, twice as far sideways as up or down (owner after alpha.1: a finger a little off went
+ *  back a page); up or down is the page's scroll. What moves sideways itself (an open source's row, the tab bar,
+ *  sliders, a field being typed in) keeps its swipe; a row that scrolls sideways (screenshots, a shelf, chips)
+ *  keeps it unless it is at its start and the swipe goes toward the back. A touch that starts at the screen's
+ *  edges is WebKit's, unless the bridge turned WebKit's swipes off (a page over a tab's home: `syncEdge`); then it
+ *  is the page's, whatever is under it. Nothing moves while an alert, a menu, a question, a task's square,
+ *  pairing or the screenshots are open (owner, S10): they close with their buttons. */
 const OWN_SWIPE = "#tabs, .swipe.open, input[type=range]";
 const SCROLLERS = ".carousel, .shelf, .shots, .chiprow, .sctabs, .sccards";
-const EDGE = 24;
+const EDGE = 24, TELL = 16;
 let touch = null, swallow = false;
 function blocked() {
   if (document.body.classList.contains("down") || closed) return true;
@@ -250,13 +277,14 @@ document.addEventListener("touchstart", (e) => {
   swallow = false;
   if (e.touches.length !== 1 || !S || !booted || blocked()) return;
   const t = e.touches[0], from = sign() > 0 ? t.clientX : innerWidth - t.clientX;
+  const edge = from < EDGE || innerWidth - from < EDGE;
+  if (edge && !edgeOff) return;
   const el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
-  const edge = from < EDGE;
   if (!edge && (el?.closest(OWN_SWIPE) || (typable(el) && el === document.activeElement))) return;
   touch = { x0: t.clientX, y0: t.clientY, mode: "", caught: null, samples: [], start: 0, scroller: edge ? null : el?.closest(SCROLLERS) };
   // A slide on its way out ends at once, and this swipe is the next one's (ten quick swipes go back ten pages); one
   // on its way in (a page opening, a swipe let go short) is caught where it is.
-  if (slide?.frame) {
+  if (slide?.anims) {
     if (slide.to === slide.w) finishSlide();
     else { holdSlide(); touch.caught = slide; swallow = true; }
   }
@@ -264,7 +292,9 @@ document.addEventListener("touchstart", (e) => {
 document.addEventListener("touchmove", (e) => {
   const g = touch;
   if (!g || e.touches.length !== 1) return;
-  const t = e.touches[0], dx = (t.clientX - g.x0) * sign(), dy = t.clientY - g.y0;
+  const t = e.touches[0];
+  let dx = (t.clientX - g.x0) * sign();
+  const dy = t.clientY - g.y0;
   if (!g.mode) {
     if (g.caught) {
       // A caught slide follows the finger at once, whichever way.
@@ -272,11 +302,14 @@ document.addEventListener("touchmove", (e) => {
       g.mode = "follow";
       g.start = slide.x;
     } else {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      if (Math.abs(dy) >= Math.abs(dx) || sorting) { touch = null; return; }
+      if (Math.abs(dx) < TELL && Math.abs(dy) < TELL) return;
+      if (Math.abs(dx) < 2 * Math.abs(dy) || sorting) { touch = null; return; }
       if (g.scroller && (dx < 0 || Math.abs(g.scroller.scrollLeft) >= 1)) { touch = null; return; }
       g.mode = pickSwipe(dx);
       if (!g.mode) { touch = null; return; }
+      // It moves from here: the 16 px that told it are not a jump.
+      g.x0 = t.clientX;
+      dx = 0;
     }
     letFocusGo();
     swallow = true;
@@ -284,29 +317,31 @@ document.addEventListener("touchmove", (e) => {
   e.preventDefault();
   const d = slide;
   if (!d) return;
+  if (dx) dx = (t.clientX - g.x0) * slideSign(d);
   d.x = Math.max(0, Math.min(d.w, g.start + dx));
   g.samples.push([performance.now(), d.x]);
   if (g.samples.length > 6) g.samples.shift();
   if (!d.frame) d.frame = requestAnimationFrame(() => { d.frame = 0; if (slide === d) place(); });
 }, { passive: false, capture: true });
-/** What a sideways swipe moves, `dx` its way (more than 0: toward the back). */
+/** What a sideways swipe moves, `dx` its way (more than 0: toward the back; on the exit screen, to the right). */
 function pickSwipe(dx) {
   if (exitOpen) {
-    if (dx > 0) { startSlide("close", $("#exit"), $("#closing"), 0, null, (done) => { if (done) quitStore(); else showExit(); }); touch.start = 0; return "close"; }
-    startSlide("exit", $("#app"), $("#exit"), innerWidth, null, (out) => { if (!out) hideExit(); }); touch.start = innerWidth;
+    if (dx * sign() > 0) {
+      startSlide("close", $("#exit"), $("#closing"), 0, null, (done) => { if (done) quitStore(); });
+      touch.start = 0;
+      return "close";
+    }
+    // The store's entry is taken now, while the exit screen is whole on the screen (WebKit's picture of it).
+    if (history.state?.bs === "exit") toStoreEntry();
+    startSlide("exit", $("#app"), $("#exit"), innerWidth, null, (out) => { if (!out) hideExit(); });
+    touch.start = innerWidth;
     return "exit";
   }
-  if (dx < 0) return "";
-  if (stack().length > 1) {
-    const under = drawUnder();
-    startSlide("back", topLayer(), under, 0, null, (done) => { if (done) popNow(); });
-    touch.start = 0;
-    return "back";
-  }
-  drawExit();
-  startSlide("exit", $("#app"), $("#exit"), 0, null, (out) => { if (out) showExit(); });
+  if (dx < 0 || stack().length < 2) return "";
+  const under = drawUnder();
+  startSlide("back", topLayer(), under, 0, null, (done) => { if (done) popNow(); });
   touch.start = 0;
-  return "exit";
+  return "back";
 }
 function endTouch(e) {
   const g = touch;
@@ -315,34 +350,46 @@ function endTouch(e) {
   const d = slide;
   if (g.caught && !g.mode) { if (d) animate(); return; }     // a tap on a slide: it goes on
   if (!d || !g.mode) return;
-  // A finger let go in the frame of its last move: that move's drawing is not waited for, the spring starts now
-  // (animate saw a frame asked for and did not start: the page stood half way until the next touch).
-  holdSlide();
+  // A finger let go in the frame of its last move: that move's drawing is not waited for.
+  if (d.frame) { cancelAnimationFrame(d.frame); d.frame = 0; }
   // The finger's speed over its last moves (px/s), toward the back side; a finger that stood still before it let go
-  // (no move for 80 ms) has none.
+  // (no move for 80 ms) has none. It goes on past half the way, or let go fast past a tenth of it.
   const [a, b] = [g.samples[0], g.samples[g.samples.length - 1]];
   d.v = a && b && b[0] > a[0] && performance.now() - b[0] < 80 ? (b[1] - a[1]) * 1000 / (b[0] - a[0]) : 0;
   if (e.type === "touchcancel") d.to = d.x > d.w / 2 ? d.w : 0;
-  else d.to = d.v > 400 || (d.x > d.w * 0.4 && d.v > -300) ? d.w : 0;
+  else d.to = (d.v > 700 && d.x > d.w * 0.1) || (d.x > d.w * 0.5 && d.v > -250) ? d.w : 0;
   animate();
 }
 document.addEventListener("touchend", endTouch, true);
 document.addEventListener("touchcancel", endTouch, true);
 // The tap a swipe ends with is no tap, nor one that caught a slide.
 document.addEventListener("click", (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
+/** WebKit's swipes at the screen's edges belong to the exit screen: on at a tab's home and on the exit screen. On a
+ *  page over a tab's home, or while something is open over the page, the bridge turns them off and the edge is the
+ *  page's (`edgeOff`: once BariStore said so); without it they stay on (the history then takes the page back:
+ *  below). Asked of BariStore only when it changes. */
+let edgeWant = null, edgeOff = false;
+function syncEdge() {
+  if (!S?.bridge?.on || closed || !booted) return;
+  const off = !exitOpen && (stack().length > 1 || !!overlayParts());
+  if (off === edgeWant) return;
+  edgeWant = off;
+  act("edge", { on: !off }, false).then((j) => { if (edgeWant === off) edgeOff = j.message === "off"; });
+}
 
 // ---------------------------------------------------------------- the exit screen
-/** Swiped to from a tab's home: "Are you sure…?" (owner, S2-S4). Swiped again toward the back, or Quit: BariStore
- *  quits and a-Shell's terminal comes back (the bridge; with the web alone the page says how). The other way, or
- *  Cancel: back to the store. A task that runs is cancelled by it, and it says so. */
+/** Behind the store at a tab's home (owner after alpha.1): "Are you sure…?", with no buttons. Its back side's edge
+ *  is red, Quit, an arrow pointing in; the other edge green, Go back. A swipe toward the back side, from the edge
+ *  (a-Shell's own: the exit screen is the page's first entry) or anywhere, or a tap on Quit: BariStore quits and
+ *  a-Shell's terminal comes back. The other way, or Go back: the store. A task that runs is cancelled by it, and
+ *  it says so. */
 let exitOpen = false, closed = false;
 function drawExit() {
   const task = S?.task && !S.task.done ? S.task : null;
-  morph($("#exit"), `<div class="exitbox"><img src="logo.png" alt="" width="64" height="64">
-      <h2>${t("Are you sure you want to quit BariStore?")}</h2>
-      <p class="muted">${task ? `<b class="warn">${t("The task will be cancelled.")}</b> ` : ""}${sign() > 0 ? t("Swipe right again to quit.") : t("Swipe left again to quit.")}</p>
-      <div class="acts"><button class="btn danger" onclick="confirmQuit()">${t("Quit")}</button>
-      <button class="btn sec" onclick="backFromExit()">${t("Cancel")}</button></div></div>`);
+  morph($("#exit"), `<div class="band quit" onclick="quitFromExit()">${ic("right")}<b>${t("Quit")}</b></div>
+    <div class="exitbox"><img src="logo.png" alt="" width="64" height="64">
+      <h2>${t("Are you sure you want to quit BariStore?")}</h2>${task ? `<p class="warn b">${t("The task will be cancelled.")}</p>` : ""}</div>
+    <div class="band stay" onclick="backFromExit()">${ic("left")}<b>${t("Go back")}</b></div>`);
   morph($("#closing"), `<div class="exitbox"><span class="glyph">${ic("terminal")}</span></div>`);
 }
 function showExit() {
@@ -356,22 +403,27 @@ function hideExit() {
   document.body.classList.remove("exiting");
   saveNav();
   render();
-  // With the web alone, a swipe of WebKit's own brought the exit screen's entry: forward to the store's.
-  if (history.state?.bs === "exit") history.forward();
 }
-function backFromExit() {
-  finishSlide();
-  startSlide("exit", $("#app"), $("#exit"), innerWidth, 0, (out) => { if (!out) hideExit(); });
-}
-function confirmQuit() {
+function quitFromExit() {
   finishSlide();
   if (calm.matches) { quitStore(); return; }
   startSlide("close", $("#exit"), $("#closing"), 0, innerWidth, (done) => { if (done) quitStore(); });
 }
-/** Quits BariStore: a task that runs is cancelled first. BariStore answers, then quits; with the bridge a-Shell's
- *  terminal comes back by itself (`bridge.py`). */
+function backFromExit() {
+  finishSlide();
+  if (history.state?.bs === "exit") toStoreEntry();
+  else slideToStore();
+}
+function slideToStore() {
+  if (calm.matches) { hideExit(); return; }
+  startSlide("exit", $("#app"), $("#exit"), innerWidth, 0, (out) => { if (!out) hideExit(); });
+}
+/** Quits BariStore: a task that runs is cancelled first. BariStore answers, then quits, and with the bridge a-Shell's
+ *  terminal comes back (`bridge.py`). Without it, the exit screen's entry: a-Shell's own swipe at the edge leaves
+ *  it for the terminal. */
 async function quitStore() {
   closed = true;
+  const alone = !S?.bridge?.on;
   stopPip();
   // Opened again later, BariStore starts at Featured.
   try { sessionStorage.removeItem("nav"); sessionStorage.removeItem("last"); } catch (e) {}
@@ -381,32 +433,76 @@ async function quitStore() {
   $("#ovl").innerHTML = "";
   morph($("#closing"), `<div class="exitbox"><img src="logo.png" alt="" width="64" height="64">
     <p>${t("BariStore is closed.")}</p><p class="muted">${t("Swipe from the screen's left edge to go back to the terminal.")}</p></div>`);
-  // With the web alone: the exit screen's entry, which a-Shell's own swipe at the edge leaves for the terminal.
-  if (history.state?.bs === "store") history.back();
+  if (alone && history.state?.bs === "store") history.back();
 }
 
-// ---------------------------------------------------------------- the history (the web alone)
-/** With the bridge, WebKit's swipes are off and the history is not used. Without it (`S.bridge.on` false), the
- *  history holds two entries of the page's, the exit screen's and the store's, and no more: WebKit's swipe from
- *  the screen's edge shows the store's own picture and brings the exit screen; nothing else is pushed, so no
- *  picture of a page long gone (or none: white) is ever shown. */
-function startHistory() {
-  if (S?.bridge?.on) return;
+// ---------------------------------------------------------------- the history
+/** The history holds two entries of the page's, the exit screen's and the store's over it, and no more (the
+ *  bridge takes away a-Shell's before them: its swipe at the first entry's edge goes to the terminal). Each comes
+ *  with WebKit's picture of it, which its swipe at the edge shows: the exit screen's is taken as the page leaves
+ *  it with the exit screen whole on the screen, each time the page comes anew (a run, a link, a reload of a-Shell's:
+ *  `makeEntries`), so it is there at once and never white. Pages are not entries (a picture of a page long gone,
+ *  or none: white). */
+const painted = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 60))));
+async function makeEntries() {
   const st = history.state?.bs;
-  if (st === "exit") { if (!exitOpen) { drawExit(); showExit(); } return; }
-  if (st !== "store") { history.replaceState({ bs: "exit" }, ""); history.pushState({ bs: "store" }, ""); }
-}
-addEventListener("popstate", (e) => {
-  const st = e.state?.bs;
-  if (st === "exit" && !exitOpen && !closed) {
-    finishSlide();
-    // WebKit's swipe from the edge on a page over a tab's home: that page closes, and the store's entry is
-    // taken again (its picture then is the page under).
-    if (stack().length > 1) { leave(1, true); history.forward(); return; }
-    drawExit();
-    showExit();
+  // Loaded again on the exit screen, or over it (a-Shell came back in front): as it was (`restoreNav`).
+  if (st === "store" || st === "exit" && exitOpen) return;
+  drawExit();
+  document.body.classList.add("exiting");
+  if (st !== "exit") {
+    await act("history", {}, false);
+    history.replaceState({ bs: "exit" }, "");
   }
-  else if (st === "store" && exitOpen) { finishSlide(); exitOpen = false; document.body.classList.remove("exiting"); render(); }
+  await painted();
+  if (st === "exit") {
+    // The exit screen of a run that quit (it forgot its pages): the store's entry after it is this run's.
+    await new Promise((ok) => { addEventListener("popstate", ok, { once: true }); history.forward(); setTimeout(ok, 400); });
+  }
+  if (history.state?.bs !== "store") history.pushState({ bs: "store" }, "");
+  document.body.classList.remove("exiting");
+}
+/** To the store's entry from the exit screen's (shown whole: WebKit takes its picture as it leaves it). */
+let wantStore = false, wantExit = false;
+function toStoreEntry() {
+  wantStore = true;
+  history.forward();
+  setTimeout(() => { if (wantStore && history.state?.bs === "exit") { history.pushState({ bs: "store" }, ""); atStore(); } }, 400);
+}
+function atStore() {
+  const ours = wantStore;
+  wantStore = false;
+  if (!exitOpen) { document.body.classList.remove("exiting"); return; }
+  if (slide?.kind === "exit") return;       // a swipe to the store: it says where it ends
+  finishSlide();
+  if (ours) slideToStore(); else hideExit();
+}
+/** To the exit screen's entry from the store's (Options › Quit BariStore): it slides in as WebKit's swipe shows it. */
+function toExitEntry() {
+  if (history.state?.bs !== "store") { drawExit(); showExit(); return; }
+  wantExit = true;
+  history.back();
+}
+addEventListener("popstate", async (e) => {
+  if (!booted || closed) return;
+  const st = e.state?.bs;
+  if (st === "store") { atStore(); return; }
+  if (st !== "exit" || exitOpen) return;
+  const ours = wantExit;
+  wantExit = false;
+  finishSlide();
+  drawExit();
+  if (ours && !calm.matches) { startSlide("exit", $("#app"), $("#exit"), 0, innerWidth, (out) => { if (out) showExit(); }); return; }
+  if (!ours && stack().length > 1) {
+    // WebKit's swipe from the edge on a page over a tab's home (no bridge): that page closes, and the store's entry
+    // is taken again, the exit screen whole on the screen as it goes.
+    leave(1, true);
+    document.body.classList.add("exiting");
+    await painted();
+    toStoreEntry();
+    return;
+  }
+  showExit();
 });
 
 // ---------------------------------------------------------------- kept for the session

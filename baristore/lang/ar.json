@@ -997,13 +997,10 @@
  "Turn on Airplane Mode: BariStore goes on with this device in it.": "شغّل وضع الطيران: يتابع BariStore مع هذا الجهاز فيه.",
  "You can turn off Airplane Mode now.": "يمكنك الآن إيقاف وضع الطيران.",
  "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi.": "لا يمكن الوصول إلى Apple في وضع الطيران: جدّده عبر Wi-Fi.",
- "After each restart of this device, JIT needs Apple's developer disk image, which BariStore sets up on Wi-Fi.": "بعد كل إعادة تشغيل لهذا الجهاز، يحتاج JIT إلى صورة قرص المطور من Apple، ويُعدّها BariStore عبر Wi-Fi.",
  "Join Wi-Fi and try again.": "اتصل بشبكة Wi-Fi وأعد المحاولة.",
  "Are you sure you want to quit BariStore?": "هل تريد بالتأكيد إنهاء BariStore؟",
  "Quit": "إنهاء",
  "The task will be cancelled.": "سيتم إلغاء المهمة.",
- "Swipe right again to quit.": "اسحب إلى اليمين مرة أخرى للإنهاء.",
- "Swipe left again to quit.": "اسحب إلى اليسار مرة أخرى للإنهاء.",
  "Swipe from the screen's left edge to go back to the terminal.": "اسحب من الحافة اليسرى للشاشة للعودة إلى الطرفية.",
  "Cancelling…": "جارٍ الإلغاء…",
  "Signed in, but the session could not be saved (is the device full?).": "تم تسجيل الدخول، لكن تعذّر حفظ الجلسة (هل الجهاز ممتلئ؟).",
@@ -1021,5 +1018,8 @@
  "This device no longer accepts BariStore's pairing. Pair it again in Options › Pairing.": "لم يعد هذا الجهاز يقبل إقران BariStore. أعد إقرانه في الخيارات › الإقران.",
  "Which app?": "أي تطبيق؟",
  "More than one app has this identifier.": "هناك أكثر من تطبيق بهذا المعرّف.",
- "It has more than one app with this identifier. Which one should open?": "يحتوي على أكثر من تطبيق بهذا المعرّف. أيها يُفتح؟"
+ "It has more than one app with this identifier. Which one should open?": "يحتوي على أكثر من تطبيق بهذا المعرّف. أيها يُفتح؟",
+ "Go back": "رجوع",
+ "Turn off Airplane Mode: after each restart of this device Apple signs its developer disk image for JIT again, on mobile data.": "أوقف وضع الطيران: بعد كل إعادة تشغيل لهذا الجهاز توقّع Apple صورة قرص المطوّر الخاصة به من جديد لـ JIT، عبر بيانات الجوال.",
+ "Reading what Apple signs for this device": "جارٍ قراءة ما توقّعه Apple لهذا الجهاز"
 }

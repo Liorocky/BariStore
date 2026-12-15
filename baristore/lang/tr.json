@@ -957,13 +957,10 @@
  "Turn on Airplane Mode: BariStore goes on with this device in it.": "Uçak Modu'nu açın: BariStore bu aygıtla onda devam eder.",
  "You can turn off Airplane Mode now.": "Artık Uçak Modu'nu kapatabilirsiniz.",
  "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi.": "Uçak Modu'nda Apple'a ulaşılamaz, Wi-Fi'da yenileyin.",
- "After each restart of this device, JIT needs Apple's developer disk image, which BariStore sets up on Wi-Fi.": "Bu aygıt her yeniden başladıktan sonra JIT, Apple'ın geliştirici disk görüntüsüne gerek duyar; BariStore onu Wi-Fi'da kurar.",
  "Join Wi-Fi and try again.": "Wi-Fi'a katılın ve yeniden deneyin.",
  "Are you sure you want to quit BariStore?": "BariStore'dan çıkmak istediğinize emin misiniz?",
  "Quit": "Çık",
  "The task will be cancelled.": "Görev iptal edilecek.",
- "Swipe right again to quit.": "Çıkmak için yeniden sağa kaydırın.",
- "Swipe left again to quit.": "Çıkmak için yeniden sola kaydırın.",
  "Swipe from the screen's left edge to go back to the terminal.": "Terminale dönmek için ekranın sol kenarından kaydırın.",
  "Cancelling…": "İptal ediliyor…",
  "Signed in, but the session could not be saved (is the device full?).": "Giriş yapıldı, ama oturum kaydedilemedi (aygıt dolu mu?).",
@@ -977,5 +974,8 @@
  "This device no longer accepts BariStore's pairing. Pair it again in Options › Pairing.": "Bu aygıt BariStore'un eşlemesini artık kabul etmiyor. Seçenekler › Eşleme'den yeniden eşleyin.",
  "Which app?": "Hangi uygulama?",
  "More than one app has this identifier.": "Bu tanımlayıcıya sahip birden çok uygulama var.",
- "It has more than one app with this identifier. Which one should open?": "Bu tanımlayıcıya sahip birden çok uygulaması var. Hangisi açılsın?"
+ "It has more than one app with this identifier. Which one should open?": "Bu tanımlayıcıya sahip birden çok uygulaması var. Hangisi açılsın?",
+ "Go back": "Geri dön",
+ "Turn off Airplane Mode: after each restart of this device Apple signs its developer disk image for JIT again, on mobile data.": "Uçak Modu'nu kapatın: bu aygıt her yeniden başladıktan sonra Apple, JIT için geliştirici disk görüntüsünü mobil veriyle yeniden imzalar.",
+ "Reading what Apple signs for this device": "Apple'ın bu aygıt için imzalayacağı bilgiler okunuyor"
 }

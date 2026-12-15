@@ -173,7 +173,21 @@ def _fetch(client, name):
     return data
 
 
-def _ddi_files(client, progress):
+def ddi_kept():
+    """Whether the disk image's files are all downloaded already (kept in
+    ~/.baristore/ddi): nothing more is downloaded for them."""
+    d = state.path("ddi")
+    try:
+        with open(os.path.join(d, "BuildManifest.plist"), "rb") as f:
+            identity = cryptex_identity(plistlib.loads(f.read()))
+    except (OSError, plistlib.InvalidFileException, JitError):
+        return False
+    names = [_payload_name(identity, key) for key in PAYLOADS]
+    return all(n and os.path.exists(os.path.join(d, n)) and os.path.getsize(os.path.join(d, n)) > 0 for n in names)
+
+
+def ddi_files(client, progress):
+    """The disk image's cryptex identity and payloads (downloaded once)."""
     progress("Downloading the developer disk image")
     identity = cryptex_identity(plistlib.loads(_fetch(client, "BuildManifest.plist")))
     payloads = []
@@ -238,8 +252,18 @@ def ensure_ddi(session, client, progress):
     was installed now (the RSD service list then needs a fresh session)."""
     if ddi_installed(session):
         return False
-    identity, payloads = _ddi_files(client, progress)
+    identity, payloads = ddi_files(client, progress)
     progress("Asking Apple to sign the disk image for this device")
+    chip, nonce = ddi_nonce(session, identity)
+    ticket = cryptex_ticket(client, identity, chip, nonce)
+    progress("Installing the developer disk image")
+    ddi_install(session, identity, payloads, ticket)
+    return True
+
+
+def ddi_nonce(session, identity):
+    """What Apple signs the image for: the device's personalization
+    identifiers and its nonce for this restart (cryptexd)."""
     chip = cryptexd(session, "read-personalization-id", {})
     if not isinstance(chip, dict):
         raise JitError("cryptexd sent no personalization identifiers")
@@ -251,9 +275,11 @@ def ensure_ddi(session, client, progress):
     n = int.from_bytes(blob[-4:], "little")
     if 2 + n > len(blob):
         raise JitError("cryptexd sent a malformed nonce")
-    ticket = cryptex_ticket(client, identity, chip, blob[2:2 + n])
-    progress("Installing the developer disk image")
+    return chip, blob[2:2 + n]
 
+
+def ddi_install(session, identity, payloads, ticket):
+    """The image installed with Apple's ticket (cryptexd)."""
     def need(k):
         if k not in identity:
             raise JitError("the cryptex identity has no %s" % k)
@@ -261,7 +287,8 @@ def ensure_ddi(session, client, progress):
 
     properties = {"Cryptex1,UseProductClass": need("Cryptex1,UseProductClass"), "MountedCryptex": False,
                   "Cryptex1,SubType": _number(need("Cryptex1,SubType"), "Cryptex1,SubType"),
-                  "Cryptex1,NonceDomain": domain, "Cryptex1,Version": need("Cryptex1,Version"),
+                  "Cryptex1,NonceDomain": _number(identity.get("Cryptex1,NonceDomain"), "Cryptex1,NonceDomain"),
+                  "Cryptex1,Version": need("Cryptex1,Version"),
                   "Cryptex1,PreauthVersion": need("Cryptex1,PreauthorizationVersion")}
     # image, trustcache, ticket, info, volume hash: transfer ids 1-5.
     files = [payloads[0], payloads[1], ticket, payloads[2], payloads[3]]
@@ -271,7 +298,6 @@ def ensure_ddi(session, client, progress):
         argv[key] = FileTransfer(i + 1, len(files[i]))
     cryptexd(session, "install", argv, [(i + 1, f) for i, f in enumerate(files)])
     log("jit: developer disk image installed")
-    return True
 
 
 # --- app service ----------------------------------------------------------------------

@@ -26,8 +26,8 @@ MOBILE_DATA = ("Join Wi-Fi, or go on on mobile data: BariStore talks to Apple an
 MOBILE_DATA_JIT = "Join Wi-Fi, or go on in Airplane Mode: JIT works in it, and BariStore asks you to turn it on."
 AIRPLANE_ON = "Turn on Airplane Mode: BariStore goes on with this device in it."
 AIRPLANE_OFF = "You can turn off Airplane Mode now."
-DDI_ON_WIFI = ("After each restart of this device, JIT needs Apple's developer disk image, which BariStore sets up "
-               "on Wi-Fi. Join Wi-Fi and try again.")
+AIRPLANE_OFF_APPLE = ("Turn off Airplane Mode: after each restart of this device Apple signs its developer disk image "
+                      "for JIT again, on mobile data.")
 # A refresh never changes an app's version (issue 56, the owner's S23).
 NOT_LISTED = "The installed version is no longer in its source: update it."
 ON_WIFI = "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi."
@@ -2329,26 +2329,71 @@ class App:
     def jit_device(self):
         """The device, its developer disk image installed (asked once), for
         JIT: on Wi-Fi, or in Airplane Mode (off Wi-Fi on mobile data, asked
-        for: S27). The image is Apple's to sign for the device, on Wi-Fi."""
-        s = self.airplane() if self.mobile_data(jit=True) else self.device(airplane=True)
+        for: S27). The image's files are downloaded once, on mobile data
+        before Airplane Mode; Apple signs it for each restart of the device
+        (`ddi_off_wifi`)."""
+        off = self.mobile_data(jit=True)
+        if off and not jit.ddi_kept():
+            self.ddi_download()
+        s = self.airplane() if off else self.device(airplane=True)
         with self.lock:
             if self.i["setup"]["devmode"] is False:
                 raise TaskError(DEVMODE_OFF)
         self.step("Checking the developer disk image")
-        if not jit.ddi_installed(s):
-            if netinfo.wifi_joined() is False:
-                raise TaskError(DDI_ON_WIFI)
-            size = jit.ddi_download_size(store.client())
-            if size > 0:
-                message = ("The first time, JIT needs Apple's developer disk image: about %d MB is downloaded once."
-                           % ((size + 999999) // 1000000))
-                if self.ask("choice", "Developer disk image", message, ["Download", "Cancel"]) != "Download":
-                    raise Cancelled("Cancelled: nothing was downloaded.")
-        if jit.ensure_ddi(s, store.client(), self.step):
-            # The debugger service appears with the image: ask RSD again.
-            self._drop_session()
-            s = self.device(airplane=True)
+        if jit.ddi_installed(s):
+            return s
+        if netinfo.wifi_joined() is False:
+            s = self.ddi_off_wifi(s)
+        else:
+            self.ddi_download()
+            jit.ensure_ddi(s, store.client(), self.step)
+        # The debugger service appears with the image: ask RSD again.
+        self._drop_session()
+        return self.device(airplane=True)
+
+    def ddi_download(self):
+        """The disk image's files the first time, asked for (their size)."""
+        size = jit.ddi_download_size(store.client())
+        if size <= 0:
+            return
+        message = ("The first time, JIT needs Apple's developer disk image: about %d MB is downloaded once."
+                   % ((size + 999999) // 1000000))
+        if self.ask("choice", "Developer disk image", message, ["Download", "Cancel"]) != "Download":
+            raise Cancelled("Cancelled: nothing was downloaded.")
+        jit.ddi_files(store.client(), self.step)
+
+    def ddi_off_wifi(self, s):
+        """The disk image off Wi-Fi (owner after alpha.1): Apple signs it for
+        this restart of the device (its nonce), and the device answers only
+        in Airplane Mode. So: what Apple signs is read from the device in
+        Airplane Mode, Apple is asked on mobile data with it off, and the
+        image installed with it on again. Its files first if they are not
+        kept yet, on mobile data. The session that runs then."""
+        if not jit.ddi_kept():
+            self.mobile_step()
+            self.ddi_download()
+            s = self.airplane()
+        identity, payloads = jit.ddi_files(store.client(), lambda m: None)
+        self.step("Reading what Apple signs for this device")
+        chip, nonce = jit.ddi_nonce(s, identity)
+        self.mobile_step()
+        self.step("Asking Apple to sign the disk image for this device")
+        ticket = jit.cryptex_ticket(store.client(), identity, chip, nonce)
+        s = self.airplane()
+        self.step("Installing the developer disk image")
+        jit.ddi_install(s, identity, payloads, ticket)
         return s
+
+    def mobile_step(self):
+        """Airplane Mode off for Apple, waited for: mobile data (or Wi-Fi)
+        up. The device's session does not last it."""
+        self.step(AIRPLANE_OFF_APPLE)
+        self._drop_session()
+        while netinfo.cellular_up() is not True and not netinfo.wifi_joined():
+            self.check_cancel()
+            time.sleep(1)
+        log("network: Airplane Mode is off: Apple on mobile data")
+        time.sleep(2)       # the data connection, a moment after the radio
 
     def delete_app(self, bundle_id):
         s = self.device()

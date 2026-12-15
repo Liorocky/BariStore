@@ -18,11 +18,9 @@ async function poll() {
     for (const [k, v] of Object.entries(pendingSettings)) {
       if (JSON.stringify(s.settings?.[k]) === JSON.stringify(v)) delete pendingSettings[k]; else if (s.settings) s.settings[k] = v;
     }
-    const wasSetup = S && needsSetup(), wasBridged = S?.bridge?.on, before = S;
+    const wasSetup = S && needsSetup(), before = S;
     S = s;
     if (C.rev !== s.catalog_rev && !catalogAsk) loadCatalog();
-    // The bridge let go (a step failed): the web alone, with its history guard, from now on.
-    if (booted && wasBridged && !s.bridge?.on) startHistory();
     if (s.app_name) APP = s.app_name;
     const want = wantedLanguage();
     if (want !== LANG_CODE) await useLanguage(want);
@@ -115,19 +113,22 @@ function readLast() {
   }
   const fresh = Promise.all([poll(), loadCatalog()]);
   if (!last || !last.C) await fresh;
+  await makeEntries();
   reopenPages();
   booted = true;
   render();
   restoreScroll();
   if (exitOpen) { drawExit(); showExit(); }
   await fresh;
-  startHistory();
   check();
   act("front");
   setInterval(() => { if (S || failures || closed) poll(); }, 900);
   // Hidden: another app came in front (BariStore knows then that LiveContainer or Shortcuts opened). Left: for
-  // a-Shell's terminal or a reload.
-  const hidden = (left) => { try { navigator.sendBeacon(T + "/api/hidden" + (left ? "?left" : "")); } catch (e) {} };
+  // a-Shell's terminal or a reload. From the exit screen: BariStore quits if a-Shell's terminal took its place
+  // (a-Shell's own swipe at the edge; web.py, quit_if_left).
+  const hidden = (left) => {
+    try { navigator.sendBeacon(T + "/api/hidden" + (exitOpen && !closed ? "?quit" : left ? "?left" : "")); } catch (e) {}
+  };
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { keepLast(); hidden(); return; }
     poll();

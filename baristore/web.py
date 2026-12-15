@@ -233,10 +233,14 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/hidden":
             # The page went hidden (a beacon): another app came in front (ashell.open_url);
             # "left": it was left, for a-Shell's terminal or a reload (Web.watch).
+            # "quit": the exit screen went hidden (a-Shell's own swipe at its edge, or a-Shell went away).
             self._body(1 << 10)
             app.hidden_at = time.time()
-            if query == "left":
+            if query in ("left", "quit"):
                 self.server.web.left_at = app.hidden_at
+            if query == "quit":
+                threading.Thread(target=self.server.web.quit_if_left, args=(app.hidden_at,), daemon=True,
+                                 name="left").start()
             return self._send(204)
         if route == "/api/switch":
             # Setup's "Switching from another version?": the switch file's
@@ -340,6 +344,7 @@ class Web:
 
     def __init__(self, app, port, key, on_quit, bridge=None):
         self.app, self.port, self.key, self.quit = app, port, key, on_quit
+        self.quitting = False
         self.bridge = bridge or bridge_mod.Bridge()
         self.server = None
         self.stopped = threading.Event()
@@ -472,6 +477,19 @@ class Web:
         log("web: the page asked for nothing since a-Shell came back: opening it again")
         ashell.show_page(self.url())
 
+    def quit_if_left(self, at):
+        """The exit screen went hidden at `at`: BariStore quits if a-Shell's
+        terminal took its place (a-Shell's swipe at the edge of the page's
+        first entry, owner after alpha.1), not if the page loaded again (it
+        asks within a second) or a-Shell went away (its window keeps the web
+        view). Only the bridge tells the terminal from a-Shell going away:
+        without it BariStore runs on."""
+        time.sleep(1.0)
+        if self.asked_at > at or not self.bridge.on or self.bridge.shown():
+            return
+        log("page: the terminal came in front of the exit screen: BariStore quits")
+        quit_soon(self, self.app)
+
     def make_again(self):
         with self.guard:
             if self.stopped.is_set():
@@ -489,6 +507,22 @@ class Web:
                 except OSError:
                     if self.stopped.wait(0.5):
                         return
+
+
+def quit_soon(web, app):
+    """The exit screen (S2-S4): once the page has its answer, a task that
+    runs is cancelled, a-Shell's bar comes back and its terminal comes in
+    front (the bridge)."""
+    if web.quitting:
+        return
+    web.quitting = True
+
+    def bye():
+        time.sleep(0.3)
+        app.cancel_task(wait=5)
+        web.bridge.stop(to_terminal=True)
+        web.quit()
+    threading.Thread(target=bye, daemon=True, name="quit").start()
 
 
 def _s(r, k):
@@ -803,15 +837,17 @@ def action(app, r, web):
         if name == "bridge_bar":
             # The page's size changed: SwiftUI may have shown the navigator bar again.
             return ok("hidden" if web.bridge.hide_bar() else "")
+        if name == "history":
+            # The page came anew: a-Shell's history entries before it go (its swipe at the edge of the first, the
+            # exit screen's, then goes to the terminal).
+            web.bridge.start(web.url())
+            return ok("cleared" if web.bridge.clear_history() else "")
+        if name == "edge":
+            # WebKit's swipes at the screen's edges: the exit screen's at a tab's home, the page's elsewhere.
+            on = r.get("on") is True
+            return ok(("on" if on else "off") if web.bridge.edge(on) else "")
         if name == "quit":
-            # The exit screen (S2-S4): a task that runs is cancelled, a-Shell's swipes come back, and its
-            # terminal comes in front (the bridge), after the page has its answer.
-            def bye():
-                time.sleep(0.3)
-                app.cancel_task(wait=5)
-                web.bridge.stop(to_terminal=True)
-                web.quit()
-            threading.Thread(target=bye, daemon=True, name="quit").start()
+            quit_soon(web, app)
             return ok("bye")
         return {"ok": False, "message": "unknown action %s" % name}
     except Exception as e:

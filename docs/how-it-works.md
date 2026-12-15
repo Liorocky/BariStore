@@ -99,17 +99,18 @@ worse).
   every frame). A press sinks what is tapped; the tab bar's lens can be held and slid to another tab. Options ›
   Appearance › Black background puts dark mode on pure black (OLED). The logo is a PNG (`logo.png`, 512 px, made
   from `logo.svg`); `icon.png` is the same without its rounded corners, for the Home Screen Shortcut's icon.
-- **Swipes are the page's own.** BariStore's Python runs inside a-Shell's process, so `bridge.py` reaches the web
-  view that shows the page through the Objective-C runtime (ctypes, public calls only, on the main thread): it
-  turns off WebKit's back and forward swipes (which show a stored picture of the page swiped to, and a white one
-  where none was stored), a-Shell's own edge pan and a-Shell's browser bar, and puts all of it back when BariStore
-  quits. A swipe toward the back, anywhere on a page, then goes back one page, with the page under it drawn from
-  the first frame (each page is a layer of its own, kept with its scroll). At a tab's home the same swipe brings
-  the exit screen ("Are you sure you want to quit BariStore?"): swiped again, or Quit, BariStore quits and
-  a-Shell's terminal comes back; the other way, or Cancel, the store is back. Nothing moves while an alert, a
-  menu, a question or a task's square is open. If the bridge cannot do a step, it undoes what it did and the page uses the web
-  alone: two history entries of its own (the store and the exit screen), so WebKit's swipe from the screen's edge
-  only ever shows the store itself.
+- **Swipes.** On a page, a swipe toward the back from anywhere, the screen's edges too, goes back one page,
+  however the page was opened (a tap, a link, a Shortcut), with the page under it drawn from the first frame
+  (each page is a layer of its own, kept with its scroll). A finger a little off, up or down, does not move it.
+  At a tab's home only the screen's left edge does something: WebKit's own swipe brings the exit screen ("Are
+  you sure you want to quit BariStore?"), whose picture is made each time the page comes, so it is never white.
+  On it, red Quit at the left edge (swipe to the right, or tap): BariStore quits and a-Shell's terminal comes
+  back; green Go back at the right edge (swipe to the left, or tap): the store. Nothing moves while an alert, a
+  menu, a question or a task's square is open. BariStore's Python runs inside a-Shell's process, so `bridge.py`
+  reaches the web view that shows the page through the Objective-C runtime (ctypes, on the main thread): it hides
+  a-Shell's browser bar, clears a-Shell's history before the page (the exit screen is then the first entry, whose
+  edge swipe a-Shell takes to its terminal), turns WebKit's swipes off on a page (where the edge is the page's)
+  and back on at a tab's home, and puts all of it back when BariStore quits.
 - **Coming back is the same every time** (the one protection against a white page): a-Shell loads the page again
   each time it comes in front. The page paints its background first, then draws what it kept for the session
   (the tab, its pages, where each was scrolled, BariStore's last state and catalog) before it asks BariStore for
@@ -160,8 +161,9 @@ of a listener of its own: either comes back only through a loopback VPN.
 asks once: join Wi-Fi, or **Continue on mobile data**. Then BariStore does everything with Apple and the downloads
 on mobile data (several apps are all signed first), asks you to turn on **Airplane Mode** for the step on the
 device (the loopback VPN still carries it there), waits for it, installs, and says Airplane Mode can go off. JIT
-asks the same with **Continue in Airplane Mode**; after a restart of the device it needs Wi-Fi once, for Apple's
-disk image. Pairing, the Shortcuts and BariStore's own checks ask for Wi-Fi.
+asks the same with **Continue in Airplane Mode**; after a restart of the device Apple signs its disk image again,
+so BariStore reads what Apple signs in Airplane Mode, asks you to turn it off for Apple (mobile data), then on
+again to install it. Pairing, the Shortcuts and BariStore's own checks ask for Wi-Fi.
 
 ## Pairing
 
@@ -321,8 +323,9 @@ closes the new one. The `test` branch alone has a page of test links, `docs/dev/
 
 1. The Developer Disk Image is installed as a cryptex (iOS 26.4 and later): downloaded once, personalised for the
    device by Apple's signing server, installed by cryptexd. iOS forgets it at each restart, and Apple signs it for
-   that start only (the device's nonce): after a restart it is signed and installed again (not downloaded), which
-   needs the device and Apple at once, so Wi-Fi.
+   that start only (the device's nonce): after a restart it is signed and installed again (not downloaded). On
+   Wi-Fi that is one step; off it the device answers in Airplane Mode only, so the nonce is read in it, Apple
+   asked on mobile data, and the image installed in Airplane Mode again.
 2. CoreDevice's app service launches the app.
 3. debugserver attaches. Without TXM (before iOS 26, and older devices on iOS 26) that is all JIT needs: it
    detaches at once and the app makes its pages itself. With TXM the app asks the debugger for every region of

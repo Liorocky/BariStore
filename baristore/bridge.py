@@ -1,17 +1,19 @@
 """The a-Shell bridge (1.5.0, the owner's S1): BariStore runs inside a-Shell's
-own process, so Python reaches the web view that shows the page and changes
-what a-Shell set on it, while BariStore runs, and puts it back as it quits.
-Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
+own process, so Python reaches the web view that shows the page, while
+BariStore runs, and puts back what it changed as it quits. The screen's
+edge is WebKit's own swipe (owner, after alpha.1 on the device), which at a
+tab's home brings the exit screen, the page's history entry behind the
+store (nav.js). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
+
+* a-Shell's history entries before the page's are cleared as the page comes
+  (WKBackForwardList's _clear, WebKit's own, which keeps the current entry):
+  the exit screen's is then the first, and a-Shell's swipe at its edge goes
+  to the terminal (ContentView.swift:1204-1211). WebKit's swipes are turned
+  off on a page over a tab's home and while something is open over the page,
+  where the edge is the page's own swipe, and back on everywhere else.
 
 * The browser is one WKWebView per window, SceneDelegate's `webView` ("The
-  WkWebView used for browsing", SceneDelegate.swift:5352). a-Shell turns
-  WebKit's back and forward swipes on (ContentView.swift:1242): WebKit then
-  shows a picture of the page swiped to, white where it has none (the white
-  pages, ViewGestureControllerIOS.mm). Off, there is no picture at all, and
-  every swipe is the page's own (nav.js).
-* a-Shell adds a left edge pan of its own that goes back to the terminal when
-  the page cannot go back (ContentView.swift:1254-1258): turned off as well,
-  as the page's swipe goes back by itself.
+  WkWebView used for browsing", SceneDelegate.swift:5352).
 * The "a-Shell navigator" bar (a SwiftUI NavigationView, its four buttons)
   is hidden, the owner's S6; SwiftUI may show it again, so the page asks for
   it again when its size changes, a few times at most.
@@ -26,16 +28,17 @@ Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
 * iPad windows are scenes: one is brought in front and another closed by
   UIApplication's own requests (S29).
 
-Only public calls: the Objective-C runtime (objc_getClass, sel_registerName,
+Public calls but one (_clear, looked for first): the Objective-C runtime (objc_getClass, sel_registerName,
 objc_msgSend, class_getInstanceVariable, object_getIvar), NSInvocation and
 performSelectorOnMainThread:withObject:waitUntilDone: (UIKit and WebKit are
 changed on the main thread only, and WebKit read there too, through an
 NSPredicate that answers yes or no), NSNotificationCenter and OSLogStore.
 Nothing calls back into Python: nothing of BariStore's is left in a-Shell
-once it quits. Each step is checked; one that fails undoes what was done,
-and the page goes on with the web alone (nav.js). Off a device (Linux, the
-tests) there is no runtime and the bridge does nothing. Untested on a device
-until the owner says so."""
+once it quits. Each step is checked; one that fails undoes what was done.
+Off a device (Linux, the tests) there is no runtime and the bridge does
+nothing. iOS keeps its system libraries in the shared cache, not as files:
+the runtime is opened, never looked for on disk (alpha.1 looked, so it never
+started). Untested on a device until the owner says so."""
 
 import ctypes
 import os
@@ -47,7 +50,6 @@ from .log import line as log
 
 MAIN_WAIT = 3.0         # seconds a call on the main thread may take; later, the bridge is let go
 NAV_AGAIN = 6           # how many times the navigator bar is hidden again (SwiftUI showing it each time)
-UI_RECT_EDGE_LEFT = 2
 OS_LOG_STORE_CURRENT_PROCESS = 1
 
 _id, _sel, _bool, _long, _ulong, _double = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_long,
@@ -242,15 +244,14 @@ class View:
 
     def __init__(self, web_view):
         self.web_view = web_view        # retained while kept
-        self.edges = []                 # a-Shell's edge pans turned off (retained)
         self.nav = None                 # the navigation controller whose bar is hidden (retained)
         self.nav_again = 0
+        self.edge_off = False           # WebKit's swipes at the edges turned off (a page over a tab's home)
 
 
 class Bridge:
-    """What the bridge changed in a-Shell, to put it back. `on`: the page's
-    swipes are its own (WebKit's and a-Shell's are off) in every window that
-    shows it."""
+    """What the bridge changed in a-Shell, to put it back. `on`: it holds
+    the web views that show the page."""
 
     def __init__(self, runtime=None):
         self.rt = runtime
@@ -258,14 +259,14 @@ class Bridge:
         self.on = False
         self.views = []
         self.page_url = ""
-        self.given_up = False           # a step failed: the page goes on with the web alone
+        self.given_up = False           # a step failed: a-Shell is left as it is
         self.log_store = None           # OSLogStore of this process, once it was seen to work
         self.read_since = 0.0
 
     @classmethod
     def make(cls):
         """The bridge where it can be (a-Shell on iOS), else one that does nothing."""
-        if not ashell.is_ashell() or not os.path.exists("/usr/lib/libobjc.A.dylib"):
+        if not ashell.is_ashell():
             return cls(None)
         try:
             return cls(Runtime())
@@ -274,19 +275,17 @@ class Bridge:
             return cls(None)
 
     def state(self):
-        """For the page (its `bridge`): whether its swipes are its own, and
-        whether links reach a running BariStore on an iPhone."""
+        """For the page (its `bridge`): whether it holds the page's web views,
+        and whether links reach a running BariStore on an iPhone."""
         return {"on": self.on, "bar": self.on and all(v.nav is not None for v in self.views),
                 "links": self.log_store is not None}
 
     # ------------------------------------------------------------ the web views
     def start(self, page_url):
-        """Turns WebKit's and a-Shell's swipes off and hides the navigator
-        bar on each web view that shows `page_url`, those it did not yet;
-        whether the page's swipes are its own. Asked again as the page loads
-        and comes in front (another window may show it now, SwiftUI may have
-        made a-Shell's edge pan again). A step that fails puts everything
-        back, for good: the page goes on with the web alone."""
+        """Hides the navigator bar on each web view that shows `page_url`,
+        those it did not yet; whether it holds them. Asked again as the page
+        loads and comes in front (another window may show it now). A step
+        that fails puts everything back, for good."""
         if self.rt is None or self.given_up:
             return False
         with self.lock:
@@ -300,15 +299,13 @@ class Bridge:
                         view = next((v for v in self.views if v.web_view == wv), None)
                         if view is None:
                             view = self._take(wv)
-                        self._edges_off(view)
                         self._hide_bar(view)
                 if not self.on:
-                    log("bridge: on (WebKit's and a-Shell's swipes off%s)" %
-                        (", navigator bar hidden" if self.state()["bar"] else ""))
+                    log("bridge: on%s" % (" (navigator bar hidden)" if self.state()["bar"] else ""))
                 self.on = True
                 return True
             except Exception as e:      # a runtime that is not as read: never a crash of BariStore
-                log("bridge: could not start (%s): the page swipes by itself, with the web alone" % e)
+                log("bridge: could not start (%s): a-Shell is left as it is" % e)
                 self.given_up = True
                 self._undo()
                 return False
@@ -333,31 +330,12 @@ class Bridge:
         return wv if wv and self.rt.kind_of(wv, "WKWebView") else None
 
     def _take(self, wv):
-        rt = self.rt
-        if not rt.responds(wv, "setAllowsBackForwardNavigationGestures:"):
-            raise Missing("the web view takes no swipe setting")
-        rt.send(wv, "retain")
+        if not self.rt.responds(wv, "reload"):
+            raise Missing("the web view is not one")
+        self.rt.send(wv, "retain")
         view = View(wv)
         self.views.append(view)
-        rt.on_main(wv, "setAllowsBackForwardNavigationGestures:", [(_bool, False)])
-        if rt.on_main(wv, "allowsBackForwardNavigationGestures", ret=_bool):
-            raise Missing("WebKit's swipes stayed on")
         return view
-
-    def _edges_off(self, view):
-        """a-Shell's left edge pans on the web view (SwiftUI may add one more
-        each time it makes the view), off."""
-        rt = self.rt
-        for r in rt.items(rt.send(view.web_view, "gestureRecognizers")):
-            if rt.kind_of(r, "UIScreenEdgePanGestureRecognizer") and \
-                    rt.send(r, "edges", restype=_ulong) & UI_RECT_EDGE_LEFT and rt.send(r, "isEnabled", restype=_bool):
-                rt.on_main(r, "setEnabled:", [(_bool, False)])
-                if rt.send(r, "isEnabled", restype=_bool):
-                    raise Missing("a-Shell's edge pan stayed on")
-                rt.send(r, "retain")
-                view.edges.append(r)
-        if not view.edges:
-            log("bridge: a-Shell's edge pan was not found (its swipe at the left edge may go to the terminal)")
 
     def hide_bar(self):
         """The navigator bar hidden again where SwiftUI showed it (the page
@@ -418,6 +396,49 @@ class Bridge:
                 self.rt.on_main(nav, "setNavigationBarHidden:animated:", [(_bool, False), (_bool, False)])
             finally:
                 self.rt.send(nav, "release", restype=None)
+
+    def clear_history(self):
+        """a-Shell's history entries before the page's go, the page's own
+        kept (WKBackForwardList's _clear keeps the current entry): the
+        exit screen's is then the first, whose swipe at the edge a-Shell
+        takes to its terminal (ContentView.swift:1204-1211, only where the
+        web view cannot go back). Only where one web view shows the page
+        (another window's history is its own); whether it was done."""
+        if not self.on or len(self.views) != 1:
+            return False
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    entries = self.rt.on_main(self.views[0].web_view, "backForwardList", ret=_id)
+                    if not self.rt.responds(entries, "_clear"):
+                        raise Missing("no _clear")
+                    self.rt.on_main(entries, "_clear")
+                log("bridge: a-Shell's history before the page cleared")
+                return True
+            except Exception as e:
+                log("bridge: a-Shell's history stays (%s)" % e)
+                return False
+
+    def edge(self, on):
+        """WebKit's swipes at the screen's edges on (`on`) or off, in each web
+        view that shows the page; whether it was done."""
+        if not self.on:
+            return False
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    for view in self.views:
+                        self._edge(view, on)
+                return True
+            except Exception as e:
+                log("bridge: WebKit's swipes stay as they are (%s)" % e)
+                return False
+
+    def _edge(self, view, on):
+        if view.edge_off == (not on):
+            return
+        self.rt.on_main(view.web_view, "setAllowsBackForwardNavigationGestures:", [(_bool, on)])
+        view.edge_off = not on
 
     def shown(self):
         """Whether a web view that shows the page is in a window now (not
@@ -494,32 +515,21 @@ class Bridge:
         errors = []
         views, self.views = self.views, []
         for view in views:
-            for step in (self._show_bar, self._edges_back, self._swipes_back):
+            for step in (self._show_bar, lambda v: self._edge(v, True), self._release):
                 try:
                     step(view)
                 except Exception as e:
                     errors.append(str(e))
         if self.on and not errors:
-            log("bridge: a-Shell's swipes and bar put back")
+            log("bridge: a-Shell's bar and swipes put back")
         self.on = False
         if errors:
             log("bridge: putting back: %s" % "; ".join(errors))
 
-    def _edges_back(self, view):
-        edges, view.edges = view.edges, []
-        for r in edges:
-            try:
-                self.rt.on_main(r, "setEnabled:", [(_bool, True)])
-            finally:
-                self.rt.send(r, "release", restype=None)
-
-    def _swipes_back(self, view):
+    def _release(self, view):
         wv, view.web_view = view.web_view, None
         if wv:
-            try:
-                self.rt.on_main(wv, "setAllowsBackForwardNavigationGestures:", [(_bool, True)])
-            finally:
-                self.rt.send(wv, "release", restype=None)
+            self.rt.send(wv, "release", restype=None)
 
     # ------------------------------------------------------------ iPad windows
     def ipad(self):

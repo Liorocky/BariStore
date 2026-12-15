@@ -1500,6 +1500,63 @@ class MobileData(unittest.TestCase):
                                   "profiles on the device: session", "B installed on session"])
         self.assertEqual((report.ok, report.again), (["a.TEAM", "b.TEAM"], [("B", install.ANOTHER_CERTIFICATE)]))
 
+    def test_disk_image_off_wifi_in_two_steps_of_airplane_mode(self):
+        # After a restart the image is Apple's to sign for the device's nonce (owner after alpha.1): its files on
+        # mobile data first, the nonce read in Airplane Mode, Apple asked with it off, installed with it on again.
+        from baristore.device import jit
+        a, events = self.app, []
+        names = ("ddi_kept", "ddi_download_size", "ddi_files", "ddi_installed", "ddi_nonce", "cryptex_ticket",
+                 "ddi_install", "ensure_ddi")
+        saved = {k: getattr(jit, k) for k in names}
+        saved_sleep = time.sleep
+        self.addCleanup(lambda: [setattr(jit, k, v) for k, v in saved.items()] + [setattr(time, "sleep", saved_sleep)])
+        time.sleep = lambda s: None
+        kept = [False]
+        jit.ddi_kept = lambda: kept[0]
+        jit.ddi_download_size = lambda client: 0 if kept[0] else 21_000_000
+        def files(client, progress):
+            if not kept[0]:
+                events.append("files on %s" % ("mobile data" if self.net["cellular"] else "nothing"))
+            kept[0] = True
+            return "identity", ["p"] * 4
+        jit.ddi_files = files
+        jit.ddi_installed = lambda s: False
+        jit.ddi_nonce = lambda s, identity: events.append("nonce from %s" % s) or ("chip", b"n")
+        jit.cryptex_ticket = lambda client, identity, chip, nonce: events.append(
+            "Apple on %s" % ("mobile data" if self.net["cellular"] else "nothing")) or b"ticket"
+        jit.ddi_install = lambda s, identity, payloads, ticket: events.append("installed on %s" % s)
+        jit.ensure_ddi = lambda *args: self.fail("not the Wi-Fi way")
+        a.task_request = {"action": "jit"}
+        a.ask = lambda kind, title, message, options=(): events.append(title) or options[0]
+        a.on_mobile_data = None
+        sessions = iter(range(1, 9))
+
+        def device(wait=True, airplane=False):
+            return "session %d" % next(sessions)
+        a.device = device
+
+        def radio(text):
+            # The owner toggles Airplane Mode as each step asks.
+            if text == app_mod.AIRPLANE_ON:
+                self.net["cellular"] = False
+            elif text == app_mod.AIRPLANE_OFF_APPLE:
+                self.net["cellular"] = True
+            events.append(text)
+        a.step = lambda text: radio(text) if text in (app_mod.AIRPLANE_ON, app_mod.AIRPLANE_OFF_APPLE) else None
+        a.i["setup"]["devmode"] = True
+        self.assertEqual(a.jit_device(), "session 3")
+        self.assertEqual(events, ["No Wi-Fi", "Developer disk image", "files on mobile data", app_mod.AIRPLANE_ON,
+                                  "nonce from session 1", app_mod.AIRPLANE_OFF_APPLE, "Apple on mobile data",
+                                  app_mod.AIRPLANE_ON, "installed on session 2"])
+        self.assertTrue(a.airplane_asked)
+        # The files kept: once in Airplane Mode the same way, nothing downloaded or asked.
+        events.clear()
+        a.on_mobile_data = True
+        self.net["cellular"] = False
+        self.assertEqual(a.jit_device(), "session 6")
+        self.assertEqual(events, [app_mod.AIRPLANE_ON, "nonce from session 4", app_mod.AIRPLANE_OFF_APPLE,
+                                  "Apple on mobile data", app_mod.AIRPLANE_ON, "installed on session 5"])
+
     def test_said_at_the_end(self):
         a = self.app
 

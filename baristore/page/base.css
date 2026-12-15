@@ -79,18 +79,28 @@ body.bare .pg > .pbar { max-width: 548px; margin: 0 auto; }
 .moving { will-change: transform; }
 .pg.moving::before, #app.moving::before, #exit.moving::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 14px;
   background: linear-gradient(to left, rgba(0,0,0,.1), transparent); pointer-events: none; }
-[dir="rtl"] .pg.moving::before, [dir="rtl"] #app.moving::before, [dir="rtl"] #exit.moving::before { right: auto; left: 100%;
+[dir="rtl"] .pg.moving::before { right: auto; left: 100%;
   background: linear-gradient(to right, rgba(0,0,0,.1), transparent); }
 body.sliding .pg, body.sliding #views { pointer-events: none; }
 .pg.tabin { animation: tabin .26s ease-out backwards; }
 @keyframes tabin { from { opacity: 0; transform: translateY(10px); } }
-/* The exit screen, and what is left once BariStore quits. */
+/* The exit screen: Quit red at the left edge, its arrow pointing in; Go back green at the right one (owner after
+   alpha.1). As WebKit's and a-Shell's swipes, it is the screen's left and right in every language. Then what is
+   left once BariStore quits. */
+#exit { display: flex; direction: ltr; }
+#exit > .band { flex: none; width: clamp(68px, 19vw, 112px); display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 8px; color: #fff; cursor: pointer; padding: env(safe-area-inset-top) 4px env(safe-area-inset-bottom); }
+#exit > .band b { font-size: 15px; font-weight: 700; text-align: center; line-height: 1.2; }
+#exit > .band svg.i { width: 34px; height: 34px; stroke-width: 2.6; }
+#exit > .band.quit { background: linear-gradient(to right, #e5342b, #ff453a); padding-inline-start: max(4px, env(safe-area-inset-left)); }
+#exit > .band.stay { background: linear-gradient(to left, #28a745, #32c759); padding-inline-end: max(4px, env(safe-area-inset-right)); }
+[dir="rtl"] #exit > * { direction: rtl; }
+#exit > .exitbox { position: relative; inset: auto; flex: 1; min-width: 0; padding-left: 16px; padding-right: 16px; }
 .exitbox { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   padding: calc(20px + env(safe-area-inset-top)) 32px calc(20px + env(safe-area-inset-bottom)); text-align: center; }
 .exitbox img { border-radius: 15px; }
 .exitbox h2 { margin: 8px 0 0; font-size: 22px; font-weight: 720; letter-spacing: -.02em; max-width: 360px; }
 .exitbox p { margin: 0; max-width: 360px; }
-.exitbox .acts { display: flex; flex-direction: column; gap: 10px; width: min(320px, 100%); margin-top: 14px; }
 .exitbox .glyph svg.i { width: 56px; height: 56px; stroke-width: 1.4; color: var(--muted); }
 
 /* ---------------------------------------------------------------- titles and bars */

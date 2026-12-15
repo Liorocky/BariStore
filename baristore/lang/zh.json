@@ -897,13 +897,10 @@
  "Turn on Airplane Mode: BariStore goes on with this device in it.": "请打开飞行模式：BariStore 会在飞行模式下继续处理此设备。",
  "You can turn off Airplane Mode now.": "现在可以关闭飞行模式了。",
  "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi.": "飞行模式下无法连接 Apple，请在 Wi-Fi 下刷新。",
- "After each restart of this device, JIT needs Apple's developer disk image, which BariStore sets up on Wi-Fi.": "此设备每次重启后，JIT 都需要 Apple 的开发者磁盘映像，BariStore 会在 Wi-Fi 下设置它。",
  "Join Wi-Fi and try again.": "请连接 Wi-Fi 后重试。",
  "Are you sure you want to quit BariStore?": "确定要退出 BariStore 吗？",
  "Quit": "退出",
  "The task will be cancelled.": "任务将被取消。",
- "Swipe right again to quit.": "再次向右轻扫即可退出。",
- "Swipe left again to quit.": "再次向左轻扫即可退出。",
  "Swipe from the screen's left edge to go back to the terminal.": "从屏幕左边缘轻扫即可回到终端。",
  "Cancelling…": "正在取消…",
  "Signed in, but the session could not be saved (is the device full?).": "已登录，但无法保存会话（设备是否已满？）。",
@@ -914,5 +911,8 @@
  "This device no longer accepts BariStore's pairing. Pair it again in Options › Pairing.": "此设备不再接受 BariStore 的配对。请在“选项” › “配对”中重新配对。",
  "Which app?": "哪个 App？",
  "More than one app has this identifier.": "有多个 App 使用此标识符。",
- "It has more than one app with this identifier. Which one should open?": "其中有多个 App 使用此标识符。要打开哪一个？"
+ "It has more than one app with this identifier. Which one should open?": "其中有多个 App 使用此标识符。要打开哪一个？",
+ "Go back": "返回",
+ "Turn off Airplane Mode: after each restart of this device Apple signs its developer disk image for JIT again, on mobile data.": "请关闭飞行模式：此设备每次重启后，Apple 都会通过蜂窝数据为 JIT 重新签名其开发者磁盘映像。",
+ "Reading what Apple signs for this device": "正在读取 Apple 为此设备签名所需的信息"
 }

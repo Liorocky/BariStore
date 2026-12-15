@@ -78,7 +78,7 @@ you like) and Open an app with JIT.
   an app's version; its one-line answer says how long the apps last.
 - **Off Wi-Fi too:** on mobile data BariStore talks to Apple and downloads there, then asks for Airplane Mode for
   the step on the device. Every task can be cancelled.
-- **Swipe like iOS:** back from anywhere on a page; at a tab's home the same swipe asks whether to quit.
+- **Swipe like iOS:** back from anywhere on a page; at a tab's home the screen's left edge asks whether to quit.
 - **JIT with one tap** for emulators and other JIT apps, inside LiveContainer too: My Apps › In LiveContainer
   lists LiveContainer's apps with their updates, and opens one with JIT at once.
 - **JIT scripts:** each app gets the script it needs, as StikDebug's; import your own .js in Options › JIT scripts.

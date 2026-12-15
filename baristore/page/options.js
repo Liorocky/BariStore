@@ -463,12 +463,10 @@ async function reset() {
   render();
   toast("BariStore is reset.");
 }
-/** Options › Quit BariStore: the exit screen, as a swipe at a tab's home brings it (M17). */
+/** Options › Quit BariStore: the exit screen, as the swipe at a tab's home brings it (M17). */
 function quit() {
   finishSlide();
-  drawExit();
-  if (calm.matches) { showExit(); return; }
-  startSlide("exit", $("#app"), $("#exit"), 0, innerWidth, (out) => { if (out) showExit(); });
+  toExitEntry();
 }
 /** Options › Support BariStore, right under the Apple ID (owner, 1.4.0-alpha.4): the owner's Buy Me a Coffee and
  *  GitHub Sponsors pages, in Safari. */

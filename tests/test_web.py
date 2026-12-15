@@ -492,8 +492,9 @@ class Web(unittest.TestCase):
         self.assertIn("BariStore-Certificate.bscert", got["message"])
 
     def test_the_bridge(self):
-        # The page's load finds its web view; its state says how it swipes; it asks again as it comes in front
-        # and as its size changes; quitting cancels the task, puts a-Shell back and shows its terminal.
+        # The page's load finds its web view; it asks again as it comes in front and as its size changes; it clears
+        # a-Shell's history and turns WebKit's swipes on and off; quitting cancels the task, puts a-Shell back and
+        # shows its terminal.
         class Bridge:
             on = True
 
@@ -520,6 +521,19 @@ class Web(unittest.TestCase):
             def ipad(self):
                 return False
 
+            def clear_history(self):
+                self.calls.append(("history",))
+                return True
+
+            def edge(self, on):
+                self.calls.append(("edge", on))
+                return True
+
+            def shown(self):
+                return self.terminal_away
+
+            terminal_away = True
+
             def watch_links(self):
                 self.calls.append(("watch",))
                 return False        # a-Shell's log cannot be read: links wait for BariStore to close
@@ -536,6 +550,25 @@ class Web(unittest.TestCase):
             self.assertEqual(b.calls[1:], [("start", web_url), ("watch",), ("bar",)])
             self.assertEqual(self.action(action="window_shows", window="w1")["message"], "yes")
             self.assertEqual(self.action(action="window_shows", window="w2")["message"], "")
+            # The page comes anew: a-Shell's entries before it go; WebKit's swipes off on a page, on at its home.
+            self.assertEqual(self.action(action="history")["message"], "cleared")
+            self.assertEqual(self.action(action="edge", on=False)["message"], "off")
+            self.assertEqual(self.action(action="edge", on=True)["message"], "on")
+            self.assertEqual(b.calls[-4:], [("start", web_url), ("history",), ("edge", False), ("edge", True)])
+            # The exit screen hidden: a reload (the page asks again) or a-Shell going away (its window keeps the
+            # web view) does not quit; the terminal in front of it does.
+            self.quit.clear()
+            self.request("POST", "/%s/api/hidden?quit" % KEY, b"")
+            time.sleep(0.3)
+            self.request("GET", "/%s/api/state" % KEY)
+            self.assertFalse(self.quit.wait(1.5))
+            self.request("POST", "/%s/api/hidden?quit" % KEY, b"")
+            self.assertFalse(self.quit.wait(1.5))
+            b.terminal_away = False
+            self.request("POST", "/%s/api/hidden?quit" % KEY, b"")
+            self.assertTrue(self.quit.wait(10))
+            self.assertEqual(b.calls[-1], ("stop", True))
+            self.web.quitting = False
             self.quit.clear()
             self.assertEqual(self.action(action="quit")["message"], "bye")
             self.assertTrue(self.quit.wait(10))

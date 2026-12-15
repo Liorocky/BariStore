@@ -63,16 +63,17 @@ async function timed(url, init, ms) {
   finally { clearTimeout(timer); }
 }
 async function api(path, ms = 5000) { const r = await timed(T + path, {}, ms); return r.json(); }
-async function act(action, extra = {}) {
+/** One of BariStore's actions; the state asked again after it, unless `after` is false (what changes no state). */
+async function act(action, extra = {}, after = true) {
   try {
     // Some answers wait for the device or Apple (connection check, App IDs).
     const r = await timed(T + "/api/action", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, ...extra }) }, 120000);
     const j = await r.json();
-    await poll();
+    if (after) await poll();
     return j;
   } catch (e) {
-    poll();
+    if (after) poll();
     return { ok: false, message: notAnswering() };
   }
 }

@@ -34,7 +34,8 @@ setup's **Switching from another version?** takes here (`switch.py`).
   (`--automation`) under `xvfb-run`; count requestAnimationFrame frames (a tab's entrance: about 55 in 0.9 s).
   WebKit has no `Touch` constructor: a plain `Event` of a touch type with `touches` and `changedTouches` defined
   drives the swipes (it makes no pointer events: the Sources handle's drag is checked in Chromium). Check ten
-  quick swipes, one held then let go, one caught as it slides, the exit screen, RTL, 1180 px and Reduce Motion
+  quick swipes, one held then let go, one caught as it slides, the exit screen (`history.back()` stands for
+  WebKit's edge swipe), RTL, 1180 px and Reduce Motion
   (`gtk-enable-animations=0` in `$XDG_CONFIG_HOME/gtk-3.0/settings.ini`).
 - No dead code, no extra files. Never commit secrets, pairing records, keys, profiles or IPAs.
 - Bump `VERSION` in `baristore/__init__.py` on every functional change: the installed stores update to what
@@ -135,21 +136,37 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 ### Swipes, the exit screen and the one protection (1.5.0)
 
 - **The bridge** (`bridge.py`, S1): Python runs inside a-Shell's process, so it reaches the WKWebView that shows
-  the page through the Objective-C runtime (ctypes, public calls only, UIKit on the main thread, each call timed):
-  WebKit's back and forward swipes off (they show a stored picture of the entry swiped to, white where none was
-  stored: the white pages), a-Shell's left edge pan off, a-Shell's navigator bar hidden (S6; asked again when the
-  size changes). All of it is put back when BariStore quits. A step that fails undoes what was done and the page
-  goes on with **the web alone**: two history entries of its own (`startHistory`: the exit screen's and the
-  store's), so WebKit's edge swipe only ever shows the store's own picture and brings the exit screen.
-- **Every swipe toward the back goes back one page** (S5), from anywhere on the page, by the page's own code
-  (`nav.js`): the direction is told in its first 10 px; what moves sideways itself keeps its swipe (a source's
-  row, the tab bar, sliders, a row that scrolls sideways unless it is at its start); a source's handle drags only
-  up or down. Let go, the page goes on at the finger's speed (none if it stood still). Nothing moves while an
-  alert, a menu, a question, a task's square, pairing or the screenshots are open (S10).
-- **The exit screen** (S2-S4): the same swipe at a tab's home brings "Are you sure you want to quit BariStore?";
-  swiped again or Quit, BariStore quits whole (S3) and a-Shell's terminal comes back (`hideWebView`); the other
-  way or Cancel goes back. A task that runs is said ("The task will be cancelled.") and cancelled. Options › Quit
-  BariStore shows the same screen. With the web alone it says how to go back to the terminal.
+  the page through the Objective-C runtime (ctypes, UIKit and WebKit on the main thread, each call timed). iOS
+  keeps libobjc in the shared cache: it is opened, never looked for as a file (alpha.1 looked, so the bridge never
+  started on the device). It hides a-Shell's navigator bar (S6; asked again when the size changes), clears
+  a-Shell's history entries before the page's as the page comes (WKBackForwardList's `_clear`, WebKit's own,
+  which keeps the current entry), turns WebKit's swipes off on a page over a tab's home and while something is
+  open over the page and back on elsewhere (`edge`), shows a-Shell's terminal on Quit (`hideWebView`), and puts it
+  all back when BariStore quits. A step that fails undoes what was done; the page then goes on without it.
+- **The history** (owner after alpha.1): two entries of the page's, the exit screen's and the store's over it,
+  nothing more (pages are no entries: a picture of a page long gone, or none, is white). WebKit's swipe at the
+  screen's edge shows its stored picture of the entry swiped to: the exit screen's is taken each time the page
+  comes anew (`makeEntries`: the exit screen whole on the screen as the store's entry is pushed over it), so it
+  is there at once. At a tab's home the left edge is WebKit's and brings the exit screen; with the bridge's
+  `_clear` it is the first entry, whose left edge a-Shell takes to its terminal. Without the bridge a WebKit
+  swipe on a page closes that page and takes the store's entry again.
+- **Every swipe toward the back goes back one page** (S5) on a page over a tab's home, from anywhere, the screen's
+  edges too (WebKit's are off there), however the page was opened (a tap, a link, a Shortcut): the page's own
+  code (`nav.js`). It is told sideways once the finger moved 16 px, twice as far sideways as up or down; let go,
+  it goes back past half the way, or past a tenth of it let go fast (owner after alpha.1: too easy before). At a
+  tab's home an in-page swipe does nothing. What moves sideways itself keeps its swipe (a source's row, the tab
+  bar, sliders, a row that scrolls sideways unless it is at its start); a source's handle drags only up or down.
+  The finger moves a page frame by frame; the rest of the way, and a tap's push or back, is a Web Animation of
+  its transform (drawn apart from the page's own work: smooth while the page draws), caught by a touch where it
+  is. Nothing moves while an alert, a menu, a question, a task's square, pairing or the screenshots are open (S10).
+- **The exit screen** (S2-S4, owner after alpha.1): "Are you sure you want to quit BariStore?" with no buttons:
+  the left edge red, Quit, an arrow pointing in; the right edge green, Go back, the screen's left and right in
+  every language, as WebKit's and a-Shell's swipes. A swipe to the right (from the edge: a-Shell's), or a tap
+  on Quit: BariStore quits whole (S3) and a-Shell's terminal comes back; hidden by a-Shell's own swipe, it quits
+  too (`Web.quit_if_left`: not for a reload or a-Shell going away). A swipe to the left (from the edge:
+  WebKit's forward), or Go back: the store. A task that runs is said ("The task will be cancelled.") and
+  cancelled. Options › Quit BariStore goes to the same entry. Without the bridge it says how to go back to the
+  terminal.
 - **The one protection** (E17: every earlier white-page fix was taken out): a-Shell reloads the page each time it
   comes in front (`reloadFromOrigin`) and has no handler for a web process iOS ended. The page paints its
   background first (`index.html`), then draws at once what it kept for the session (`sessionStorage`: the tab,
@@ -174,8 +191,11 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - **Off Wi-Fi on mobile data** (S27; the owner saw the device answer in Airplane Mode): a task the page started
   asks once (`App.mobile_data`): join Wi-Fi, or Continue on mobile data. Then Apple and downloads go on mobile
   data, several apps are signed first (`Ready`), the device's step waits for Airplane Mode (`App.airplane`), and
-  the answer says Airplane Mode can go off. JIT asks "Continue in Airplane Mode"; after a restart of the device
-  its disk image needs Wi-Fi once. Shortcuts, the page's own checks and pairing ask for Wi-Fi (`session.NO_WIFI`).
+  the answer says Airplane Mode can go off. JIT asks "Continue in Airplane Mode"; the disk image's files are
+  downloaded once on mobile data before it, and after a restart of the device (Apple signs the image for that
+  start, its nonce) `App.ddi_off_wifi` reads the nonce in Airplane Mode, asks Airplane Mode off for Apple, then on
+  again to install (owner after alpha.1; untested on device). Shortcuts, the page's own checks and pairing ask
+  for Wi-Fi (`session.NO_WIFI`).
 - **No internet at all** (issue 60, S26): when every source's address cannot be found, Sources and Featured say
   once "a-Shell cannot reach the internet. Check Wi-Fi and the VPN." (`store.offline`), and the log gets the
   interfaces, tunnels and a DNS check (`netinfo.summary`, `doctor.dns`).
@@ -291,8 +311,12 @@ pairing is tried three times (owner, 1.5.0: a device restored from another one s
 the website's files of b81dff3, `docs/index.html`, `docs/links.html`, `docs/lang/*.json` and `docs/strait.svg`,
 were taken as they are). Untested on device. What it decided, beside what is above:
 
-- The bridge with the web alone as its fallback (S1); the navigator bar hidden if nothing breaks (S6); no
-  fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are blocked).
+- The bridge with the page going on without it as its fallback (S1); the navigator bar hidden if nothing breaks
+  (S6); no fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are
+  blocked).
+- 1.5.0-alpha.2 (same day), after the owner's first device test (where the bridge never started): WebKit's own
+  edge swipe brings the exit screen at a tab's home, the exit screen's red Quit and green Go back edges, the edge
+  the page's on a page, stricter swipes, Web Animations, the disk image off Wi-Fi in two steps of Airplane Mode.
 - `hideWebView` takes every window back to its terminal; accepted until a way that closes BariStore's window
   alone is found (S20, M19).
 - The page is plain files with no build step (S18, M12).

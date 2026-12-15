@@ -1,5 +1,5 @@
 """The a-Shell bridge (bridge.py) over a fake Objective-C runtime: a-Shell's
-windows, web views, edge pans and navigator bar as plain objects, each
+windows, web views, their histories and navigator bar as plain objects, each
 message a method. What it changes, it puts back; a step that fails leaves
 nothing changed; off a device it does nothing."""
 
@@ -47,21 +47,14 @@ class Predicate(Obj):
         return wv.url.startswith(prefix)
 
 
-class EdgePan(Obj):
-    kinds = ("UIScreenEdgePanGestureRecognizer",)
+class History(Obj):
+    """A web view's back-forward list: a-Shell's entries, then the page's."""
 
-    def __init__(self, edges=bridge.UI_RECT_EDGE_LEFT, stuck=False):
-        super().__init__(on=True, edge_mask=edges, stuck=stuck)
+    def __init__(self, entries):
+        super().__init__(entries=list(entries))
 
-    def edges(self):
-        return self.edge_mask
-
-    def isEnabled(self):
-        return self.on
-
-    def setEnabled_(self, on):
-        if not self.stuck:
-            self.on = on
+    def _clear(self):
+        self.entries = self.entries[-1:]
 
 
 class Nav(Obj):
@@ -93,19 +86,15 @@ class Hosting(Obj):
 class WebView(Obj):
     kinds = ("WKWebView",)
 
-    def __init__(self, url, nav=None, swipes_stay=False):
-        super().__init__(url=url, swipes=True, pans=[EdgePan()], window=True, reloads=0, swipes_stay=swipes_stay,
-                         up=Hosting(nav) if nav else None)
+    def __init__(self, url, nav=None):
+        super().__init__(url=url, swipes=True, window=True, reloads=0, up=Hosting(nav) if nav else None,
+                         history=History(["http://localhost/wasm.html", url]))
 
     def setAllowsBackForwardNavigationGestures_(self, on):
-        if not self.swipes_stay:
-            self.swipes = on
+        self.swipes = on
 
-    def allowsBackForwardNavigationGestures(self):
-        return self.swipes
-
-    def gestureRecognizers(self):
-        return list(self.pans)
+    def backForwardList(self):
+        return self.history
 
     def nextResponder(self):
         return self.up
@@ -173,7 +162,7 @@ class FakeRuntime:
         return getattr(obj, name.replace(":", "_"))(*args)
 
     def responds(self, obj, name):
-        return bool(obj) and hasattr(obj, name.replace(":", "_"))
+        return bool(obj) and callable(getattr(obj, name.replace(":", "_"), None))
 
     def kind_of(self, obj, class_name):
         return bool(obj) and class_name in type(obj).kinds
@@ -214,7 +203,7 @@ URL = "http://127.0.0.1:50000/" + "a" * 32 + "/"
 
 
 def changed(wv):
-    return not wv.swipes or not all(p.on for p in wv.pans) or (wv.up and wv.up.nav.hidden)
+    return not wv.swipes or (wv.up and wv.up.nav.hidden)
 
 
 class BridgeTest(unittest.TestCase):
@@ -228,19 +217,21 @@ class BridgeTest(unittest.TestCase):
 
     def test_on_then_all_put_back(self):
         self.assertTrue(self.b.start(URL))
-        self.assertFalse(self.wv.swipes)
-        self.assertFalse(self.wv.pans[0].on)
+        self.assertTrue(self.wv.swipes)                 # WebKit's swipes stay as they are (owner after alpha.1)
         self.assertTrue(self.nav.hidden)
         self.assertEqual(self.b.state(), {"on": True, "bar": True, "links": False})
         self.assertFalse(changed(self.terminal))        # a window that shows another page is left as it is
         self.assertTrue(self.b.start(URL))              # asked again: nothing more
+        self.assertTrue(self.b.edge(False))             # a page over a tab's home: the edge is the page's
+        self.assertFalse(self.wv.swipes)
         self.b.stop(to_terminal=True)
         self.assertFalse(changed(self.wv))
         self.assertEqual(self.rt.center.posted, ["hideWebView"])
-        self.assertEqual([self.wv.retained, self.wv.pans[0].retained, self.nav.retained], [0, 0, 0])
+        self.assertEqual([self.wv.retained, self.nav.retained], [0, 0])
         self.assertEqual(self.b.state()["on"], False)
         self.b.stop()                                   # twice: nothing more
         self.assertEqual(self.rt.center.posted, ["hideWebView"])
+        self.assertFalse(self.b.edge(True))             # off: nothing
 
     def test_not_shown_yet_asked_again(self):
         self.wv.url = ""
@@ -250,34 +241,48 @@ class BridgeTest(unittest.TestCase):
         self.assertTrue(self.b.start(URL))
 
     def test_a_step_that_fails_changes_nothing_for_good(self):
-        self.wv.swipes_stay = True
+        class Odd(WebView):
+            reload = None                               # not a web view as read
+        self.rt.app.scenes = [Scene("w1", Odd(URL, self.nav))]
         self.assertFalse(self.b.start(URL))
-        self.assertFalse(changed(self.wv))
-        self.assertEqual(self.wv.retained, 0)
-        self.wv.swipes_stay = False
+        self.assertFalse(self.nav.hidden)
+        self.rt.app.scenes = [Scene("w1", self.wv)]
         self.assertFalse(self.b.start(URL))             # given up: the page goes on with the web alone
         self.assertFalse(self.b.state()["on"])
+        self.assertFalse(changed(self.wv))
 
-    def test_an_edge_pan_that_stays_on(self):
-        self.wv.pans = [EdgePan(stuck=True)]
-        self.assertFalse(self.b.start(URL))
-        self.assertTrue(self.wv.swipes)
-        self.assertFalse(self.nav.hidden)
+    def test_history_before_the_page_cleared(self):
+        self.assertFalse(self.b.clear_history())        # not on yet
+        self.assertTrue(self.b.start(URL))
+        self.assertTrue(self.b.clear_history())
+        self.assertEqual(self.wv.history.entries, [URL])
+        other = WebView(URL, Nav())
+        self.rt.app.scenes.append(Scene("w3", other))
+        self.assertTrue(self.b.start(URL))
+        self.assertFalse(self.b.clear_history())        # two windows show the page: each history is its own
+        self.assertEqual(len(other.history.entries), 2)
+        self.rt.app.scenes.pop()
+        self.wv.history = Obj(entries=["http://localhost/wasm.html", URL])
+        b = Bridge(self.rt)
+        self.assertTrue(b.start(URL))
+        self.assertFalse(b.clear_history())             # a WebKit without it: the history stays
+        self.assertEqual(len(self.wv.history.entries), 2)
 
     def test_main_thread_that_does_not_answer(self):
         self.rt.stuck = True
         self.assertFalse(self.b.start(URL))
         self.assertFalse(self.b.state()["on"])
 
-    def test_another_window_and_a_new_edge_pan(self):
+    def test_another_window(self):
         self.assertTrue(self.b.start(URL))
         other = WebView(URL, Nav())
         self.rt.app.scenes.append(Scene("w3", other))
-        self.wv.pans.append(EdgePan())                  # SwiftUI made the web view's pan again
-        self.wv.pans.append(EdgePan(edges=8))           # a right edge one is not a-Shell's
         self.assertTrue(self.b.start(URL))
-        self.assertFalse(other.swipes)
-        self.assertEqual([p.on for p in self.wv.pans], [False, False, True])
+        self.assertTrue(self.b.edge(False))
+        self.assertFalse(self.wv.swipes or other.swipes)
+        self.assertTrue(self.b.edge(True))
+        self.assertTrue(self.wv.swipes and other.swipes)
+        self.b.edge(False)
         self.b.stop()
         self.assertFalse(changed(self.wv) or changed(other))
 
@@ -291,7 +296,7 @@ class BridgeTest(unittest.TestCase):
         self.assertFalse(self.b.hide_bar())
         self.assertFalse(self.nav.hidden)               # left shown
         self.assertEqual(self.nav.retained, 0)
-        self.assertTrue(self.b.state()["on"])           # the swipes stay the page's
+        self.assertTrue(self.b.state()["on"])
 
     def test_no_bar_found(self):
         self.wv.up = None
@@ -353,7 +358,8 @@ class BridgeTest(unittest.TestCase):
         b = Bridge.make()
         self.assertIsNone(b.rt)
         self.assertFalse(b.start(URL))
-        self.assertFalse(b.hide_bar() or b.reload() or b.shown() or b.window_shows("w1", URL) or b.watch_links())
+        self.assertFalse(b.hide_bar() or b.reload() or b.shown() or b.window_shows("w1", URL) or b.watch_links()
+                         or b.edge(False) or b.clear_history())
         self.assertFalse(b.to_window("w1", "w2"))
         b.stop(to_terminal=True)
         self.assertEqual(b.state(), {"on": False, "bar": False, "links": False})

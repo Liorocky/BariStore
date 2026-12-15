@@ -957,13 +957,10 @@
  "Turn on Airplane Mode: BariStore goes on with this device in it.": "Ative o Modo Avião: o BariStore continua com este dispositivo nele.",
  "You can turn off Airplane Mode now.": "Agora você pode desativar o Modo Avião.",
  "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi.": "A Apple não pode ser alcançada no Modo Avião: renove-o no Wi-Fi.",
- "After each restart of this device, JIT needs Apple's developer disk image, which BariStore sets up on Wi-Fi.": "Depois de cada reinício deste dispositivo, o JIT precisa da imagem de disco de desenvolvedor da Apple, que o BariStore instala no Wi-Fi.",
  "Join Wi-Fi and try again.": "Conecte-se a uma rede Wi-Fi e tente de novo.",
  "Are you sure you want to quit BariStore?": "Tem certeza de que quer sair do BariStore?",
  "Quit": "Sair",
  "The task will be cancelled.": "A tarefa será cancelada.",
- "Swipe right again to quit.": "Deslize de novo para a direita para sair.",
- "Swipe left again to quit.": "Deslize de novo para a esquerda para sair.",
  "Swipe from the screen's left edge to go back to the terminal.": "Deslize a partir da borda esquerda da tela para voltar ao terminal.",
  "Cancelling…": "Cancelando…",
  "Signed in, but the session could not be saved (is the device full?).": "Sessão iniciada, mas não foi possível salvar a sessão (o dispositivo está cheio?).",
@@ -977,5 +974,8 @@
  "This device no longer accepts BariStore's pairing. Pair it again in Options › Pairing.": "Este dispositivo não aceita mais o pareamento do BariStore. Pareie-o novamente em Opções › Pareamento.",
  "Which app?": "Qual app?",
  "More than one app has this identifier.": "Há mais de um app com este identificador.",
- "It has more than one app with this identifier. Which one should open?": "Ele tem mais de um app com este identificador. Qual deve abrir?"
+ "It has more than one app with this identifier. Which one should open?": "Ele tem mais de um app com este identificador. Qual deve abrir?",
+ "Go back": "Voltar",
+ "Turn off Airplane Mode: after each restart of this device Apple signs its developer disk image for JIT again, on mobile data.": "Desative o Modo Avião: após cada reinício deste dispositivo, a Apple assina de novo a imagem de disco de desenvolvedor para o JIT, nos dados móveis.",
+ "Reading what Apple signs for this device": "Lendo o que a Apple assina para este dispositivo"
 }

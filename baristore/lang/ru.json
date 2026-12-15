@@ -997,13 +997,10 @@
  "Turn on Airplane Mode: BariStore goes on with this device in it.": "Включите авиарежим: BariStore продолжит работу с этим устройством в нём.",
  "You can turn off Airplane Mode now.": "Теперь можно выключить авиарежим.",
  "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi.": "В авиарежиме Apple недоступна: продлите приложение по Wi-Fi.",
- "After each restart of this device, JIT needs Apple's developer disk image, which BariStore sets up on Wi-Fi.": "После каждой перезагрузки этого устройства JIT нужен образ диска разработчика Apple, который BariStore устанавливает по Wi-Fi.",
  "Join Wi-Fi and try again.": "Подключитесь к Wi-Fi и повторите попытку.",
  "Are you sure you want to quit BariStore?": "Вы уверены, что хотите закрыть BariStore?",
  "Quit": "Закрыть",
  "The task will be cancelled.": "Задача будет отменена.",
- "Swipe right again to quit.": "Смахните вправо ещё раз, чтобы закрыть.",
- "Swipe left again to quit.": "Смахните влево ещё раз, чтобы закрыть.",
  "Swipe from the screen's left edge to go back to the terminal.": "Смахните от левого края экрана, чтобы вернуться в терминал.",
  "Cancelling…": "Отмена…",
  "Signed in, but the session could not be saved (is the device full?).": "Вход выполнен, но сеанс не удалось сохранить (устройство заполнено?).",
@@ -1019,5 +1016,8 @@
  "This device no longer accepts BariStore's pairing. Pair it again in Options › Pairing.": "Это устройство больше не принимает сопряжение BariStore. Выполните сопряжение снова в разделе «Параметры» › «Сопряжение».",
  "Which app?": "Какое приложение?",
  "More than one app has this identifier.": "Этот идентификатор есть у нескольких приложений.",
- "It has more than one app with this identifier. Which one should open?": "В нём несколько приложений с этим идентификатором. Какое открыть?"
+ "It has more than one app with this identifier. Which one should open?": "В нём несколько приложений с этим идентификатором. Какое открыть?",
+ "Go back": "Назад",
+ "Turn off Airplane Mode: after each restart of this device Apple signs its developer disk image for JIT again, on mobile data.": "Выключите авиарежим: после каждого перезапуска этого устройства Apple заново подписывает его образ диска разработчика для JIT, через сотовую сеть.",
+ "Reading what Apple signs for this device": "Чтение того, что Apple подписывает для этого устройства"
 }
