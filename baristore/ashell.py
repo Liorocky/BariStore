@@ -125,8 +125,18 @@ def copy(text):
 
 
 def show_page(url):
-    """Opens the page in a-Shell's own web view; whether it could."""
+    """Opens the page in a-Shell's own web view; whether it could. It loads
+    the page again and adds an entry to its history (SceneDelegate.swift,
+    openURLInWindow)."""
     return _run(["internalbrowser", url]) == 0
+
+
+def show_browser():
+    """This window's web view brought in front as it is, by `internalbrowser`
+    without an address (ExtraCommands.swift:2125-2133); whether a-Shell took
+    it (not before its browser was first opened). Run from the command's own
+    thread: a-Shell finds the window by it."""
+    return _run(["internalbrowser"]) == 0
 
 
 def open_url(url, hidden_at=lambda: 0.0):

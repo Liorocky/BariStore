@@ -29,6 +29,7 @@ import sys
 import textwrap
 import threading
 import time
+import urllib.parse
 
 from . import VERSION, ashell, held, state, texts
 from .log import line as log
@@ -36,6 +37,8 @@ from .log import line as log
 UPDATED = 75        # main()'s answer when the store is to start again into a new build
 
 USAGE = """baristore           open the store
+baristore open …    a BariStore link's
+                    command (links.html)
 baristore refresh   refresh apps
 baristore openjit APP [script]
                     open an app with JIT
@@ -216,6 +219,18 @@ def show_page(url):
         say(url)
 
 
+def show_again(there):
+    """The running store's page in this window: brought in front as it is
+    where this window already shows it (url-less internalbrowser, which
+    loads nothing and adds no history entry: M8), else opened here."""
+    from . import bridge
+    window = bridge.context()
+    if window and (there.ask("api/action", {"action": "window_shows", "window": window}) or {}).get("message") == "yes" \
+            and ashell.show_browser():
+        return
+    show_page(there.url())
+
+
 def leave_group_folder():
     """A command a Shortcut runs starts in a-Shell's shared App Group folder:
     the window then stays there after BariStore. Documents instead, where the
@@ -269,6 +284,11 @@ def main(argv, restarted=False, kept=None):
         from . import app, doctor
         say(doctor.report(app.App(), False))
         return 0
+    if command == "open":
+        kept = {} if kept is None else kept
+        if restarted:       # the store a link started was updated: into the new build, the link shown already
+            return serve(Running.load(), True, kept)
+        return open_link(argv[1:], Running.load(), kept)
     if command not in (None, "refresh", "update", "openjit") or (command == "openjit" and len(argv) < 2) \
             or (command == "openjit" and argv[1] == "lc" and len(argv) < 3):
         say(USAGE)
@@ -289,14 +309,39 @@ def main(argv, restarted=False, kept=None):
             say(style(BOLD, "BariStore is running:"))
             say("it updates itself now.")
             there.ask("api/action", {"action": "update"})
-            show_page(there.url())
+            show_again(there)
             return 0
         return update()
     if there and not restarted:
         say(style(BOLD, "BariStore is already running."))
-        show_page(there.url())
+        show_again(there)
         return 0
     return serve(running, restarted, {} if kept is None else kept)
+
+
+def open_link(args, running, kept):
+    """`baristore open …`, a link's command (links.py): to the running store,
+    which shows it on its page, else the store starts with it. Never a word
+    in the terminal for what the page says (E7). A link the running store
+    opened already, from a-Shell's log (an iPhone, S28), ends here quietly:
+    its command waited for BariStore to quit."""
+    from . import bridge, links
+    link = links.read(args)
+    if links.taken(link):
+        log("links: opened already by the store that ran: %s" % " ".join(args)[:200])
+        return 0
+    there = running if running and running.ask("api/ping", timeout=1) else None
+    if there:
+        window = bridge.context()
+        answer = there.ask("api/action", {"action": "link", "link": link, "window": window})
+        if answer and answer.get("ok"):
+            if answer.get("message") == "here":
+                show_page(there.url() + "?w=" + urllib.parse.quote(window, safe=""))
+            else:
+                say(texts.tr("The link opened in BariStore."))
+            return 0
+        log("links: the running store did not take the link: it starts here")
+    return serve(running, False, kept, link)
 
 
 def task_store(running):
@@ -407,10 +452,13 @@ def ended(task, failing, asked=None):
     """The answer of a task the command followed, in one plain line in the
     page's language (a Shortcut gets the command's output, and can show it
     as a notification: owner, 1.2.4-alpha.1 and 1.4.0-alpha.1); whether it
-    went well. A failure says its title as it ended, then why."""
+    went well. A failure says its title as it ended, then why; one that
+    says all of it (a refresh's line, S31) alone."""
     error = task.get("error") or ""
     if asked:
         say(texts.sentences(failing, "%s needs an answer on BariStore's page. Open BariStore and try there." % texts.tr(asked)))
+    elif error and task.get("summary"):
+        say(one_line(texts.tr(error)))
     elif error:
         say(one_line(texts.sentences(task.get("title") or failing, error)))
     else:
@@ -440,7 +488,8 @@ def follow_there(r, request, failing):
     """A task of the running store (in front, or in this process): started
     there, its answer here; its page shows a question it asks. A store that
     stops answering (a-Shell left meanwhile) is waited for 20 s, not 85."""
-    if (r.ask("api/action", request, timeout=8) or {}).get("ok") is not True:
+    # A command's task (a Shortcut's) asks for Wi-Fi, never for mobile data (S27).
+    if (r.ask("api/action", dict(request, command=True), timeout=8) or {}).get("ok") is not True:
         say(texts.sentences(failing, "BariStore did not answer."))
         return 1
     lost, asked = 0, False
@@ -457,7 +506,7 @@ def follow_there(r, request, failing):
         progress(snapshot.get("task"))
         if snapshot.get("question") and not asked:
             asked = True
-            show_page(r.url())
+            show_again(r)
         task = snapshot.get("task")
         if task and task.get("done"):
             return 0 if ended(task, failing) else 1
@@ -489,12 +538,12 @@ def read_lines(lines):
             return
 
 
-def serve(saved, restarted, kept):
+def serve(saved, restarted, kept, link=None):
     """The store: serves the page until it is quit (Options › Quit, quit or
     Ctrl-C in its window) or updated (then main() answers UPDATED). The
     window's lines come from one reader kept across builds (launcher.py): a
     reader of the build before would take a Return meant for this one."""
-    from . import app as app_mod
+    from . import app as app_mod, bridge as bridge_mod
     from . import web
     if not restarted:
         say(style(BOLD, "BariStore %s" % VERSION))
@@ -507,21 +556,37 @@ def serve(saved, restarted, kept):
     store = app_mod.App()
     events = queue.Queue()
     store.on_updated = lambda: events.put("updated")
-    server = web.Web(store, port, running.key, lambda: events.put("quit"))
+    bridge = bridge_mod.Bridge.make()
+    server = web.Web(store, port, running.key, lambda: events.put("quit"), bridge)
     try:
         server.start()
     except OSError as e:
         say("Cannot serve the page on port %d: %s" % (port, e))
         return 1
+    if link is not None:
+        store.open_link(link)
+    try:
+        return serving(store, server, bridge, running, saved, restarted, kept, events)
+    finally:
+        # a-Shell's swipes and bar as they were, however BariStore ends (an update starts again into the next
+        # build, whose page asks for the bridge again).
+        bridge.stop()
+
+
+def serving(store, server, bridge, running, saved, restarted, kept, events):
+    from . import bridge as bridge_mod
     running.save()
     threading.Thread(target=server.watch, daemon=True, name="watch").start()
-    log("baristore %s %s on port %d" % (VERSION, "started again" if restarted else "starting", port))
-    moved = restarted and saved is not None and saved.port != port
-    if moved:
+    log("baristore %s %s on port %d" % (VERSION, "started again" if restarted else "starting", running.port))
+    moved = saved is not None and saved.port != running.port
+    if moved and restarted:
         # The page waits at the last build's address: it is sent to this one.
-        log("baristore: port %d was taken; the page moves to %d" % (saved.port, port))
-    if moved or not restarted:
-        show_page(running.url())
+        log("baristore: port %d was taken; the page moves to %d" % (saved.port, running.port))
+    if not restarted or moved:
+        # This window may still show the page of the last run, at this address: brought in front, it loads this
+        # run's by itself (M8). Else opened.
+        if moved or not bridge.window_shows(bridge_mod.context(), running.url()) or not ashell.show_browser():
+            show_page(running.url())
     if not restarted:
         say(style(GREEN, "▶") + " " + style(BOLD, "BariStore runs in this window."))
         say(style(DIM, "Type quit to close it, log for"))

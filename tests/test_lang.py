@@ -23,8 +23,13 @@ INFLECTED = {"es", "pt", "fr", "ru", "ar"}
 
 
 def page():
-    with open(os.path.join(ROOT, "baristore", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    """The page's own files (baristore/page), all of them in one text."""
+    folder = os.path.join(ROOT, "baristore", "page")
+    out = []
+    for name in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            out.append(f.read())
+    return "\n".join(out)
 
 
 def page_keys(html):
@@ -88,7 +93,7 @@ class Catalogs(unittest.TestCase):
             src = f.read()
         body = src[src.index("ENDS = ("):src.index("def ended")]
         titles = {t.replace("%s", "{0}") for t in re.findall(r'"([^"]+)"', body)}
-        self.assertEqual(len(titles), 51, titles)
+        self.assertEqual(len(titles), 57, titles)
         for code, catalog in self.catalogs.items():
             self.assertEqual(sorted(titles - set(catalog)), [], code)
 
@@ -127,6 +132,49 @@ class Catalogs(unittest.TestCase):
         for k in counted:
             self.assertIn("{0}", k)
 
+    def test_every_error_of_a_task(self):
+        """What a task raises for the page and a command to show, and the
+        texts app.py keeps as constants, sentence by sentence through tr()
+        (E14: no error half in English). A cause that starts in lower case
+        goes to the log, or after a colon of a text that is here."""
+        import ast
+        known = set(self.catalogs["tr"])
+        shaped = [re.compile("".join(r"[\s\S]+?" if re.fullmatch(r"\{\d\}", p) else re.escape(p)
+                                     for p in re.split(r"(\{\d\})", k)) + r"\Z") for k in known if holes(k)]
+
+        def missing(text):
+            n = iter(range(9))
+            text = re.sub(r"%[-0-9.]*[sdr]", lambda m: "{%d}" % next(n), text).strip()
+            if text in known or any(p.match(text) for p in shaped):
+                return []
+            # A {0} that stands for a whole sentence of its own (store.why's) is one too.
+            return [s for s in re.split(r'(?<=[.!?])\s+(?=[A-Z"({])|(?<=\{\d\})\s+(?=[A-Z])', text)
+                    if not re.fullmatch(r"[{}\d\s]*", s)
+                    and s not in known and not any(p.match(s) for p in shaped)]
+
+        found, left = 0, []
+        for name in ("app", "store", "update", "links", "enterprise"):
+            with open(os.path.join(ROOT, "baristore", name + ".py"), encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            texts = []
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node.exc.args:
+                    arg = node.exc.args[0]
+                    arg = arg.left if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod) else arg
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                        texts.append((node.lineno, arg.value))
+            if name == "app":
+                texts += [(node.lineno, node.value.value) for node in tree.body if isinstance(node, ast.Assign)
+                          and all(isinstance(t, ast.Name) and t.id.isupper() for t in node.targets)
+                          and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+                          and " " in node.value.value]
+            for line, text in texts:
+                if re.match(r"[A-Z]|%s ", text):
+                    found += 1
+                    left += ["%s.py:%d %s" % (name, line, s) for s in missing(text)]
+        self.assertGreater(found, 80)
+        self.assertEqual(left, [])
+
 
 class Answers(unittest.TestCase):
     """A command's one line in the page's language (texts.py), as a Shortcut shows it."""
@@ -144,7 +192,7 @@ class Answers(unittest.TestCase):
                          "Couldn't refresh the apps. Not on Wi-Fi. Join Wi-Fi and try again.")
         self.assertEqual(texts.sentences(failing, "Not on Wi-Fi. Join Wi-Fi and try again.", code="tr"),
                          "Uygulamalar yenilenemedi. Wi-Fi'da değilsiniz. Wi-Fi'a katılın ve yeniden deneyin.")
-        self.assertEqual(texts.tr("All apps are refreshed for 6 more days.", "ru"), "Все приложения продлены еще на 6 дней.")
+        self.assertEqual(texts.tr("Valid for 6 days.", "ru"), "Срок действия: 6 дней.")
         self.assertEqual(texts.tr("JIT enabled for Dolphin", "tr"), "Dolphin için JIT açıldı")
         self.assertTrue(texts.sentences("Couldn't pair", "Cancelled.", code="ja").endswith("。"))
         self.assertEqual(texts.language_of(["zh-TW", "en"]), "zh-Hant")

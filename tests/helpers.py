@@ -1,8 +1,10 @@
 """What the tests share: a scratch home, a thin arm64 Mach-O, a self-signed
 identity from OpenSSL, a fat binary, and an IPA built from files."""
 
+import atexit
 import os
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -16,8 +18,11 @@ sys.path.insert(0, ROOT)
 # Every test writes under its own home, never ~/.baristore.
 os.environ["BARISTORE_HOME"] = tempfile.mkdtemp(prefix="baristore-test-home-")
 
-from baristore import crypto  # noqa: E402
+from baristore import crypto, log  # noqa: E402
 from baristore.sign import codesign  # noqa: E402
+
+# The store keeps its log open while it runs; a test run closes it as it ends.
+atexit.register(lambda: log._file and log._file.close())
 
 # rootshell's Rust build (debug: `cargo build` at tag v1.2.4) for the
 # differential tests; they skip without it.
@@ -85,6 +90,26 @@ def identity():
     with open(cert, "rb") as f:
         leaf = f.read()
     return codesign.Identity(leaf, [], k, "TEAMID1234", "Apple Development: Test"), key, cert
+
+
+def stop(listener):
+    """A test's listener closed for good: its accept() wakes (shutdown)
+    first. Closed alone, a thread blocked in accept() keeps it listening,
+    and a later test's connection to that port reaches it."""
+    try:
+        listener.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    listener.close()
+
+
+def done(client):
+    """A test's http.Client let go: the connections it keeps closed."""
+    with client._lock:
+        for pool in client._idle.values():
+            for conn, _ in pool:
+                conn.close()
+        client._idle.clear()
 
 
 def make_ipa(path, files):

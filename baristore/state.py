@@ -73,6 +73,35 @@ def write_private(target, data):
     os.replace(tmp, target)
 
 
+_read_cache = {}
+_read_lock = threading.Lock()
+
+
+def read_json(target, keep=True):
+    """A JSON file's value, or None when it cannot be read. `keep`: kept,
+    and read again only when the file changed (its inode, size and time:
+    write_private replaces a file whole); the page asks for the state every
+    0.9 s (M5). A kept value is shared: callers copy what they change."""
+    try:
+        st = os.stat(target)
+    except OSError:
+        return None
+    stamp = (st.st_ino, st.st_size, st.st_mtime_ns)
+    with _read_lock:
+        kept = _read_cache.get(target)
+        if keep and kept and kept[0] == stamp:
+            return kept[1]
+    try:
+        with open(target, "rb") as f:
+            value = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if keep:
+        with _read_lock:
+            _read_cache[target] = (stamp, value)
+    return value
+
+
 def read_text(name, default=""):
     try:
         with open(path(name), encoding="utf-8") as f:
@@ -82,13 +111,16 @@ def read_text(name, default=""):
 
 
 # What settings.json may hold, with the defaults: the page's theme and
-# language ("" = the device's), the install defaults (Use main profile on:
-# one App ID for an app and its extensions, issues 26-28), whether setup is
-# done, the anisette server chosen in Options ("" = automatic), the
-# anisette servers the user added, and the sources whose news is off.
+# language ("" = the device's), the install defaults (Use main profile, one
+# App ID for an app and its extensions, issues 26-28: "on", "off", or ""
+# as the team is, on for a free one and off for a paid one (feature 14);
+# Keep the original identifier for a certificate's installs, issue 57),
+# whether setup is done, the anisette server chosen in Options ("" =
+# automatic), the anisette servers the user added, and the sources whose
+# news is off.
 DEFAULTS = {"theme": "system", "language": "", "oled": False, "increased_memory": False, "remove_extensions": False,
-            "main_profile": True, "setup_done": False, "anisette": "", "anisette_servers": [], "jit_scripts": {},
-            "news_off": []}
+            "install_main_profile": "", "keep_id": True, "setup_done": False, "anisette": "", "anisette_servers": [],
+            "jit_scripts": {}, "news_off": []}
 
 _settings_lock = threading.Lock()
 
@@ -103,11 +135,12 @@ def _merge(into, patch):
 
 def settings():
     s = json.loads(json.dumps(DEFAULTS))
-    try:
-        with open(path("settings.json"), "rb") as f:
-            _merge(s, json.load(f))
-    except (OSError, ValueError):
-        pass
+    saved = read_json(path("settings.json"))
+    if saved is not None:
+        _merge(s, json.loads(json.dumps(saved)))
+        # Up to 1.4.4 Use main profile was on unless turned off (`main_profile`): off stays off.
+        if isinstance(saved, dict) and "install_main_profile" not in saved and saved.get("main_profile") is False:
+            s["install_main_profile"] = "off"
     return s
 
 

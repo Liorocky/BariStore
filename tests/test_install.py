@@ -88,7 +88,7 @@ class Install(unittest.TestCase):
         self.assertIn("Installed.", out)
         command = os.path.join(self.docs, "bin", "baristore")
         self.assertTrue(os.access(command, os.X_OK))
-        self.assertTrue(os.path.isfile(os.path.join(self.docs, ".baristore", "app", "baristore", "page.html")))
+        self.assertTrue(os.path.isfile(os.path.join(self.docs, ".baristore", "app", "baristore", "page", "index.html")))
         self.assertEqual(sorted(os.listdir(lab)), ["data"])
         self.assertTrue(os.path.isfile(os.path.join(lab, "data", "pairing.plist")))
         self.assertFalse(os.path.exists(os.path.join(self.docs, ".baristore", "install")))
@@ -117,8 +117,10 @@ class Install(unittest.TestCase):
         self.assertIn("BariStore now runs in a-Shell", out)
         self.assertIn("Switch to a-Shell", out)
         self.assertEqual(os.listdir(self.docs), [])
-        r = subprocess.run(["sh", "-c", open(os.path.join(ROOT, "docs", "install.sh")).read()], capture_output=True,
-                           env=self.env(TERM_PROGRAM="rootshell"), cwd=self.docs, timeout=60)
+        with open(os.path.join(ROOT, "docs", "install.sh")) as f:
+            script = f.read()
+        r = subprocess.run(["sh", "-c", script], capture_output=True, env=self.env(TERM_PROGRAM="rootshell"),
+                           cwd=self.docs, timeout=60)
         self.assertIn("curl -fsSL https://barismd.github.io/BariStore/install.sh | sh", r.stdout.decode())
         self.assertEqual(os.listdir(self.docs), [])
 
@@ -199,7 +201,7 @@ class Update(unittest.TestCase):
         now = version_now()
         self.assertEqual(self.update(now, None), "RESULT None")
         # A download that is not the version published changes nothing.
-        self.assertIn("ERROR the new build is not usable", self.update("9.9.9", "9.9.8"))
+        self.assertIn("ERROR The new build cannot be used, so nothing was changed.", self.update("9.9.9", "9.9.8"))
         self.assertEqual(self.installed_version(), now)
         command = os.path.join(self.home, "Documents", "bin", "baristore")
         with open(command, "a") as f:

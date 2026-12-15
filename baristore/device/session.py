@@ -60,7 +60,7 @@ class Searching(OpenError):
 
 class NotPaired(OpenError):
     def __str__(self):
-        return "this device no longer accepts BariStore's pairing; pair again"
+        return "This device no longer accepts BariStore's pairing. Pair it again in Options › Pairing."
 
 
 def host_uuid():
@@ -676,7 +676,7 @@ class Session:
         for name in names:
             if name in self.services:
                 return self.services[name]
-        raise OpenError("the device does not offer %s (Developer Mode off?)" % names[0])
+        raise OpenError("The device does not offer %s: is Developer Mode on?" % names[0])
 
     def connect(self, names):
         try:

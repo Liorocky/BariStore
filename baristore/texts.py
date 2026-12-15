@@ -131,3 +131,46 @@ def sentences(*texts, code=None):
             text += "。" if cjk else "."
         out.append(text)
     return ("" if cjk else " ").join(out)
+
+
+def say(key, *args, code=None):
+    """The catalog's sentence `key` with `args` (already in the language)
+    for its {0}…; a count's form by {0}. For a line put together of parts
+    that are each translated (a refresh's: S31), where matching the whole
+    could not tell a reason from a name."""
+    code = code or language()
+    to = _catalog(code)[0].get(key) or key
+    if isinstance(to, dict):
+        try:
+            to = to.get(plural_form(code, int(args[0])), to.get("other")) or key
+        except (IndexError, ValueError):
+            to = to.get("other") or key
+    return re.sub(r"\{(\d)\}", lambda h: str(args[int(h.group(1))]) if int(h.group(1)) < len(args) else h.group(0), to)
+
+
+def clauses(first, second, code=None):
+    """Two sentences as one, joined by the language's comma (S31: "3 apps
+    refreshed, valid for 6 days."): the first's end mark left off, the
+    second's first letter small where letters have a case."""
+    code = code or language()
+    first = re.sub(r"[.!?。！？]+$", "", first.strip())
+    comma = "，" if code in ("zh", "zh-Hant") else "、" if code == "ja" else "، " if code == "ar" else ", "
+    second = second.strip()
+    if code not in ("ja", "zh", "zh-Hant", "ar") and second[:1].isupper():
+        second = second[0].lower() + second[1:]
+    return first + comma + second
+
+
+def listed(groups, code=None):
+    """Names with why, in the language's marks: [(names, why)] as
+    "A, B (why); C (why)"; `why` already in the language, its end mark left
+    off (a sentence in brackets)."""
+    code = code or language()
+    cjk, ar = code in ("ja", "zh", "zh-Hant"), code == "ar"
+    comma, semi = ("、", "；") if cjk else ("، ", "؛ ") if ar else (", ", "; ")
+    out = []
+    for names, why in groups:
+        why = re.sub(r"[.!?。！？]+$", "", why.strip())
+        names = comma.join(names)
+        out.append(("%s（%s）" if cjk else "%s (%s)") % (names, why) if why else names)
+    return semi.join(out)

@@ -62,7 +62,15 @@ class Web(unittest.TestCase):
     def test_key_and_host(self):
         r, data = self.request("GET", "/%s/" % KEY)
         self.assertEqual(r.status, 200)
-        self.assertIn(b"Picture in Picture", data)
+        self.assertIn(b'src="page/core.js"', data)
+        # Each of the page's files, and nothing else under page/.
+        from baristore import web
+        for name, kind in web.PAGE_FILES.items():
+            r, body = self.request("GET", "/%s/page/%s" % (KEY, name))
+            self.assertEqual((r.status, r.getheader("Content-Type")), (200, kind))
+            self.assertTrue(body)
+        self.assertEqual(self.request("GET", "/%s/page/../web.py" % KEY)[0].status, 404)
+        self.assertEqual(self.request("GET", "/%s/page/index.html" % KEY)[0].status, 404)
         self.assertEqual(self.request("GET", "/%s/" % KEY, host="localhost:%d" % self.port)[0].status, 200)
         self.assertEqual(self.request("GET", "/%s/" % KEY, host="evil.example:%d" % self.port)[0].status, 403)
         self.assertEqual(self.request("GET", "/%s/" % ("b" * 32))[0].status, 404)
@@ -130,6 +138,116 @@ class Web(unittest.TestCase):
             threading.Event().wait(0.05)
         self.action(action="dismiss")
         self.assertEqual(self.action(action="nonsense")["ok"], False)
+
+    def wait_task(self):
+        until = time.monotonic() + 20
+        while self.app.busy() and time.monotonic() < until:
+            time.sleep(0.02)
+        task = self.app.snapshot()["task"]
+        self.action(action="dismiss")
+        return task
+
+    def test_sources(self):
+        """Sources' actions: added once read, turned off and on, imported
+        (E22), dragged, removed; the page sees each by `catalog_rev`."""
+        import shutil
+        from baristore import http as http_mod, store
+        for name in ("sources.json", "defaults-seen", "catalog.json", "news.json"):
+            if os.path.exists(state.path(name)):
+                os.remove(state.path(name))
+        shutil.rmtree(state.path("sources"), ignore_errors=True)
+        store.save_sources([])
+
+        class Answer:
+            ok, status = True, 200
+
+            def __init__(self, letter):
+                self.letter = letter
+
+            def json(self):
+                return {"name": self.letter.upper(), "apps": [{"bundleIdentifier": "com.%s.app" % self.letter,
+                                                              "name": self.letter, "version": "1",
+                                                              "downloadURL": "https://dl.example/x.ipa"}]}
+
+        def get(c, url, accept):
+            if "slow" in url:
+                raise http_mod.HttpError("it did not answer in time", True)
+            return Answer(url[8])
+
+        saved = store.get
+        store.get = get
+        self.addCleanup(lambda: setattr(store, "get", saved))
+        catalog = lambda: json.loads(self.request("GET", "/%s/api/catalog" % KEY)[1])
+        rev = self.app.snapshot()["catalog_rev"]
+        a, b = "https://a.example/s.json", "https://b.example/s.json"
+        self.assertEqual(self.action(action="source_add", url=a), {"ok": True, "message": "A"})
+        self.assertEqual(self.action(action="source_add", url=a + "/"),
+                         {"ok": False, "message": "You have this source already: A."})
+        self.assertEqual([x["bundle_id"] for x in catalog()["apps"]], ["com.a.app"])
+        self.assertGreater(self.app.snapshot()["catalog_rev"], rev)
+        self.action(action="source_off", url=a, off=True)
+        got = catalog()
+        self.assertEqual((got["apps"], got["sources"][0]["off"]), ([], True))
+        self.action(action="source_off", url=a, off=False)
+        self.assertEqual([x["bundle_id"] for x in catalog()["apps"]], ["com.a.app"])
+        # Import: each read, eight at a time; those that cannot be read are not added, and said why.
+        self.assertEqual(self.action(action="sources_import", urls=[b, "https://slow.example/s.json", a, b + " ", 7]),
+                         {"ok": True, "message": "started"})
+        task = self.wait_task()
+        self.assertEqual((task["title"], task["step"]), ("Sources added", "Added: 1 · Already there: 1 · Not read: 1."))
+        got = catalog()
+        self.assertLess(time.time() - got["imported"].pop("at"), 10)
+        self.assertEqual(got["imported"], {"added": ["B"], "already": [a], "failed": [
+            {"url": "https://slow.example/s.json", "why": "It did not answer in time."}]})
+        self.assertEqual([x["name"] for x in got["sources"]], ["A", "B"])
+        self.assertEqual([x["bundle_id"] for x in got["apps"]], ["com.a.app", "com.b.app"])
+        self.action(action="sources_import", urls=[" "])
+        self.assertEqual(self.wait_task()["error"], "No source addresses to import.")
+        self.action(action="sources_import", urls=["https://x%d.example/s.json" % n for n in range(501)])
+        self.assertEqual(self.wait_task()["error"], "Up to 500 sources can be imported at a time.")
+        # A drag changes the order shown only.
+        self.action(action="sources_order", urls=[b, a])
+        self.assertEqual([x["name"] for x in catalog()["sources"]], ["B", "A"])
+        self.assertEqual([x["name"] for x in store.sources()], ["B", "A"])
+        self.assertEqual(self.action(action="source_remove", url=a), {"ok": True, "message": "removed"})
+        got = catalog()
+        self.assertEqual(([x["name"] for x in got["sources"]], [x["bundle_id"] for x in got["apps"]]),
+                         (["B"], ["com.b.app"]))
+        self.assertIsNone(store.kept(a))
+        # A catalog built from an older list (a refresh ending as a source is added) is not shown over a newer.
+        older = store.build()
+        self.action(action="source_add", url=a)
+        self.app.show_built(older)
+        self.assertEqual([x["name"] for x in catalog()["sources"]], ["B", "A"])
+        self.assertEqual(len(catalog()["apps"]), 2)
+
+    def test_a_link_to_the_running_store(self):
+        """`baristore open …` while a store runs: the page shows the link, in the command's own window when no
+        other shows the page (an iPad's new window), and the command says where it opened."""
+        from baristore import bridge as bridge_mod, links, main
+        said, shown = [], []
+        saved = main.say, main.show_page, bridge_mod.context
+        main.say, main.show_page = said.append, shown.append
+        self.addCleanup(lambda: (setattr(main, "say", saved[0]), setattr(main, "show_page", saved[1]),
+                                 setattr(bridge_mod, "context", saved[2])))
+        running = main.Running(self.port, KEY)
+        bridge_mod.context = lambda: ""
+        self.assertEqual(main.open_link(["ipa", "https://example.org/a.ipa"], running, {}), 0)
+        self.assertEqual(said, ["The link opened in BariStore."])
+        link = self.app.snapshot()["link"]
+        self.assertEqual((link["kind"], link["parts"], link["window"]), ("ipa", ["https://example.org/a.ipa"], ""))
+        bridge_mod.context = lambda: "W 1"
+        self.assertEqual(main.open_link(["thing"], running, {}), 0)
+        self.assertEqual(shown, [running.url() + "?w=W%201"])
+        link = self.app.snapshot()["link"]
+        self.assertEqual((link["error"], link["window"]), ("This link's kind is not known: thing.", "W 1"))
+        # What another process sends is read again here.
+        self.assertEqual(self.action(action="link", link={"kind": "app", "parts": ["a/b"]}, window=""),
+                         {"ok": True, "message": "there"})
+        self.assertEqual(self.app.snapshot()["link"]["error"], "This is not an app's identifier: a/b.")
+        self.action(action="link_done", id=self.app.snapshot()["link"]["id"])
+        self.assertIsNone(self.app.snapshot()["link"])
+        self.assertFalse(links.taken(links.read(["thing"])))
 
     def test_livecontainer_without_the_device(self):
         # Off Wi-Fi or without LocalDevVPN LiveContainer's sources cannot be
@@ -373,13 +491,66 @@ class Web(unittest.TestCase):
         self.assertTrue(got["ok"])
         self.assertIn("BariStore-Certificate.bscert", got["message"])
 
+    def test_the_bridge(self):
+        # The page's load finds its web view; its state says how it swipes; it asks again as it comes in front
+        # and as its size changes; quitting cancels the task, puts a-Shell back and shows its terminal.
+        class Bridge:
+            on = True
+
+            def __init__(self):
+                self.calls = []
+
+            def start(self, url):
+                self.calls.append(("start", url))
+                return True
+
+            def state(self):
+                return {"on": True, "bar": True, "links": False}
+
+            def hide_bar(self):
+                self.calls.append(("bar",))
+                return True
+
+            def window_shows(self, window, url):
+                return window == "w1" and url == web_url
+
+            def stop(self, to_terminal=False):
+                self.calls.append(("stop", to_terminal))
+
+            def ipad(self):
+                return False
+
+            def watch_links(self):
+                self.calls.append(("watch",))
+                return False        # a-Shell's log cannot be read: links wait for BariStore to close
+        saved, b = self.web.bridge, Bridge()
+        web_url = self.web.url()
+        self.web.bridge = b
+        try:
+            self.request("GET", "/%s/" % KEY)
+            self.assertEqual(b.calls, [("start", web_url)])
+            _, data = self.request("GET", "/%s/api/state" % KEY)
+            self.assertEqual(json.loads(data)["bridge"], {"on": True, "bar": True, "links": False})
+            self.assertTrue(self.action(action="front")["ok"])
+            self.assertEqual(self.action(action="bridge_bar")["message"], "hidden")
+            self.assertEqual(b.calls[1:], [("start", web_url), ("watch",), ("bar",)])
+            self.assertEqual(self.action(action="window_shows", window="w1")["message"], "yes")
+            self.assertEqual(self.action(action="window_shows", window="w2")["message"], "")
+            self.quit.clear()
+            self.assertEqual(self.action(action="quit")["message"], "bye")
+            self.assertTrue(self.quit.wait(10))
+            self.assertEqual(b.calls[-1], ("stop", True))
+        finally:
+            self.web.bridge = saved
+            self.quit.clear()
+
     def test_watch_makes_a_hung_listener_again(self):
         # A listener that takes connections but never answers (each check hangs until its timeout).
         w = web.Web(self.app, free_port(), KEY, lambda: None)
-        w.every, w.late = 0.2, 0.6
+        w.tick, w.every, w.gap = 0.05, 0.2, 0.6
         made = []
         w.server = type("S", (), {"shutdown": lambda s: None, "server_close": lambda s: None})()
-        w.answers = lambda: threading.Event().wait(0.4)
+        w.answers = lambda timeout=3: threading.Event().wait(0.4)
         w.start = lambda: (made.append(1), w.stopped.set())
         t = threading.Thread(target=w.watch, daemon=True)
         t.start()
@@ -396,15 +567,15 @@ class Web(unittest.TestCase):
         web.Share.port = self.port
         self.assertFalse(w.answers())
 
-    def watch_through(self, waits, answers, asked=0.0, left=0.0):
+    def watch_through(self, waits, answers, asked=0.0, left=0.0, bridge=None):
         """Web.watch over a fake listener: its waits last as `waits` says (a long one is a-Shell stopped), then
         it ends. How often it made the listener again, the pages it opened, the page's address."""
-        w = web.Web(self.app, free_port(), KEY, lambda: None)
-        w.every, w.late = 0.05, 0.3
+        w = web.Web(self.app, free_port(), KEY, lambda: None, bridge)
+        w.every, w.gap, w.wait_page = 0.1, 0.3, 0.1
         w.asked_at, w.left_at = asked, left
         made, opened, lasting = [], [], iter(waits)
         w.server = type("S", (), {"shutdown": lambda s: None, "server_close": lambda s: None})()
-        w.answers = lambda: answers(w)
+        w.answers = lambda timeout=3: answers(w)
         w.start = lambda: made.append(1)
 
         class Waits:
@@ -427,32 +598,58 @@ class Web(unittest.TestCase):
         return len(made), opened, w.url()
 
     def test_listener_made_again_at_once_after_a_stop(self):
-        # iOS took the listener while a-Shell was stopped: made again at the first miss, not a check later.
-        self.assertEqual(self.watch_through([0.5, 0.05], lambda w: False)[0], 1)
-        # Otherwise two misses in a row.
-        self.assertEqual(self.watch_through([0.05], lambda w: False)[0], 0)
-        self.assertEqual(self.watch_through([0.05, 0.05, 0.05], lambda w: False)[0], 1)
+        # iOS took the listener while a-Shell was stopped: made again as a-Shell comes back, not checks later.
+        self.assertEqual(self.watch_through([0.5], lambda w: False)[0], 1)
+        # One that still answers is kept.
+        self.assertEqual(self.watch_through([0.5], lambda w: True)[0], 0)
+        # Otherwise two misses in a row, a check every 0.1 s.
+        self.assertEqual(self.watch_through([0.06, 0.06], lambda w: False)[0], 0)
+        self.assertEqual(self.watch_through([0.06] * 6, lambda w: False)[0], 1)
 
     def test_a_blank_page_opened_again(self):
         # Back in front, a-Shell reloads the page before the listener answers: a page iOS ended stays blank,
         # and asks for nothing. Opened again once.
         now = time.time()
-        _, opened, url = self.watch_through([0.5, 0.05, 0.05], lambda w: True, asked=now)
+        _, opened, url = self.watch_through([0.5, 0.06, 0.06], lambda w: True, asked=now)
         self.assertEqual(opened, [url])
-        # Stopped again before the next check: judged at the check after it.
-        _, opened, url = self.watch_through([0.5, 0.5, 0.05, 0.05], lambda w: True, asked=now)
+        # Stopped again before it was judged: judged after the last stop.
+        _, opened, url = self.watch_through([0.5, 0.5, 0.06, 0.06], lambda w: True, asked=now)
         self.assertEqual(opened, [url])
+        # Not yet: the page has 0.1 s.
+        self.assertEqual(self.watch_through([0.5, 0.03], lambda w: True, asked=now)[1], [])
 
         # The page asks for something after a-Shell came back: it is there.
         def asks(w):
             w.asked_at = time.time()
             return True
-        self.assertEqual(self.watch_through([0.5, 0.05], asks, asked=now)[1], [])
-        # It was left (a-Shell's terminal) before a-Shell was stopped, or never there.
-        self.assertEqual(self.watch_through([0.5, 0.05], lambda w: True, asked=now, left=now + 0.01)[1], [])
-        self.assertEqual(self.watch_through([0.5, 0.05], lambda w: True)[1], [])
+        self.assertEqual(self.watch_through([0.5, 0.06, 0.06], asks, asked=now)[1], [])
+        # It was left before a-Shell was stopped, or never there.
+        self.assertEqual(self.watch_through([0.5, 0.06, 0.06], lambda w: True, asked=now, left=now + 0.01)[1], [])
+        self.assertEqual(self.watch_through([0.5, 0.06, 0.06], lambda w: True)[1], [])
         # No stop, no page opened.
-        self.assertEqual(self.watch_through([0.05, 0.05], lambda w: True, asked=now - 60)[1], [])
+        self.assertEqual(self.watch_through([0.06, 0.06], lambda w: True, asked=now - 60)[1], [])
+
+    def test_a_blank_page_loaded_again_by_the_bridge(self):
+        # With the bridge, in its own web view (no history entry), and only while a-Shell shows it.
+        class Bridge:
+            on, shows, reloaded = True, True, 0
+
+            def shown(self):
+                return self.shows
+
+            def reload(self):
+                self.reloaded += 1
+                return True
+
+            def ipad(self):
+                return True         # no log read: an iPad's links come in windows of their own
+        now = time.time()
+        b = Bridge()
+        self.assertEqual(self.watch_through([0.5, 0.06, 0.06], lambda w: True, asked=now, bridge=b)[1], [])
+        self.assertEqual(b.reloaded, 1)
+        b.shows = False
+        self.watch_through([0.5, 0.06, 0.06], lambda w: True, asked=now, bridge=b)
+        self.assertEqual(b.reloaded, 1)
 
     def test_the_page_there_or_left(self):
         before = time.time()

@@ -74,12 +74,20 @@ you like) and Open an app with JIT.
 
 - **No computer, no second device:** pairing, signing and installing happen on the iPhone or iPad itself.
 - **All 3 app slots stay yours:** BariStore runs inside a-Shell or a-Shell mini.
-- **Refresh in seconds:** only the profiles are renewed, nothing is signed or sent again.
+- **Refresh in seconds:** only the profiles are renewed, nothing is signed or sent again. A refresh never changes
+  an app's version; its one-line answer says how long the apps last.
+- **Off Wi-Fi too:** on mobile data BariStore talks to Apple and downloads there, then asks for Airplane Mode for
+  the step on the device. Every task can be cancelled.
+- **Swipe like iOS:** back from anywhere on a page; at a tab's home the same swipe asks whether to quit.
 - **JIT with one tap** for emulators and other JIT apps, inside LiveContainer too: My Apps › In LiveContainer
   lists LiveContainer's apps with their updates, and opens one with JIT at once.
 - **JIT scripts:** each app gets the script it needs, as StikDebug's; import your own .js in Options › JIT scripts.
 - **Sources, news and updates:** BariStore's own source (LiveContainer, SideStore, AltStore and more, made again
-  every hour) and yours, their news, any IPA from Files, Update all, beta tracks per app.
+  every hour) and yours, their news, any IPA from Files or a link, Update all, beta tracks per app. Import up to
+  500 sources at once (a TXT or JSON list), export them, drag them into your order, turn one off without
+  removing it.
+- **Links:** an `ashell://` link opens a source, an app, an IPA or a certificate in BariStore; make one on the
+  [link page](https://barismd.github.io/BariStore/links.html).
 - **Your App IDs, your icons:** reuse or type App IDs, one App ID for an app and its extensions (or drop them),
   Increased Memory Limit, any picture as an app's icon.
 - **LiveContainer:** send an app or an IPA straight into it; LiveContainer2 and LiveContainer3 run more apps at
@@ -87,6 +95,7 @@ you like) and Open an app with JIT.
 - **iPhone and iPad with one Apple ID:** export the certificate on one (a .bscert, which AirDrop hands to Files, not
   to Settings), import it on the other.
 - **Certificates:** sign with a .p12 and its profile, beside your Apple ID or instead of it: Install asks which.
+  Apps keep their own identifier there, so their notifications come; profiles of your own for their extensions.
 - **Works with the other tools:** SideStore, AltStore, LiveContainer and StikDebug get the pairing file or the
   certificate.
 - **In your language:** the store and the website speak English, Spanish, Portuguese, French, Turkish, Russian,

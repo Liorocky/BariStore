@@ -187,6 +187,11 @@ class Pairing(unittest.TestCase):
         self.responder.heard.clear()
         b = announcer.Announcer(self.dir, "Other", net_info=LOOP)
         b.sweep()
+        # The responder's thread takes the goodbyes in its own time (M13: asked at once, the test failed now and then).
+        for _ in range(40):
+            if 0 in self.responder.ttls("BariStore"):
+                break
+            time.sleep(0.05)
         self.assertIn(0, self.responder.ttls("BariStore"))
         self.assertFalse(os.path.exists(os.path.join(self.dir, "live.json")))
 
@@ -427,6 +432,21 @@ class WifiInterface(unittest.TestCase):
         idle = EN2.replace("\tinet 10.7.1.1 --> 10.7.0.1 netmask 0xffffff00\n", "\tinet6 fe80::1%utun4 prefixlen 64 scopeid 0x10\n")
         netinfo.run_ifconfig = lambda: (idle, "subprocess")
         self.assertIsNone(netinfo.discover()["vpn"], "iOS's own tunnels have link-local addresses alone")
+
+    def test_the_network_for_the_log(self):
+        # Issue 60: each interface with its addresses (a public one by its network alone: issues are public), and
+        # the tunnels up whether or not the loopback answers.
+        text = EN2.replace("\tinet6 fe80::1c2d:3e4f:5a6b:7c8d%en2 prefixlen 64 secured scopeid 0xc\n",
+                           "\tinet6 fe80::1c2d:3e4f:5a6b:7c8d%en2 prefixlen 64 secured scopeid 0xc\n"
+                           "\tinet6 2a02:810d:4b3f:a1:1c2d:3e4f:5a6b:7c8d prefixlen 64 autoconf secured\n")
+        netinfo.run_ifconfig = lambda: (text, "subprocess")
+        self.assertEqual(netinfo.summary(), [
+            ("interfaces", "en2 192.168.1.7, fe80::1c2d:3e4f:5a6b:7c8d, 2a02:810d:…; pdp_ip0 10.120.4.9 -> 10.120.4.9; "
+                           "bridge100 172.20.10.1; utun4 10.7.1.1 -> 10.7.0.1"),
+            ("tunnels", "utun4 up")])
+        self.assertEqual(netinfo.shown("8.8.4.4"), "8.8.…")
+        netinfo.run_ifconfig = lambda: ("", "nothing")
+        self.assertEqual(netinfo.summary(), [("interfaces", "none (nothing)"), ("tunnels", "none up")])
 
     def test_the_routed_address_first_then_en0(self):
         text = EN2.replace("en0: flags=8822<BROADCAST,SMART,SIMPLEX,MULTICAST> mtu 1500\n",

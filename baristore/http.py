@@ -177,7 +177,12 @@ class Response:
 
     def close(self, keep=False):
         if self._conn is not None:
-            self._release(self._conn, keep and self._done)
+            keep = keep and self._done
+            if not keep:
+                # An answer left unread holds the socket too (http.client hands it to an answer that ends the
+                # connection): closed with it at once, not by the garbage collector (M13).
+                self.raw.close()
+            self._release(self._conn, keep)
             self._conn = None
 
 

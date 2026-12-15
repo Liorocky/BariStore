@@ -12,6 +12,7 @@ import io
 import json
 import os
 import plistlib
+import shutil
 import socket
 import subprocess
 import sys
@@ -24,7 +25,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402
-from baristore import app as app_mod, crypto, http, install, log, store  # noqa: E402
+from baristore import app as app_mod, crypto, http, install, log, state, store  # noqa: E402
 from baristore.apple import anisette, gsa, portal  # noqa: E402
 from baristore.device import services  # noqa: E402
 from baristore.sign import bundle, codesign, p12  # noqa: E402
@@ -38,6 +39,57 @@ class Missing:
 
     def read(self):
         return b""
+
+
+class Answer:
+    """A source's answer."""
+    ok, status = True, 200
+
+    def __init__(self, doc):
+        self.doc = doc
+
+    def read(self):
+        return b""
+
+    def json(self):
+        return self.doc
+
+
+def clear_sources():
+    """No list, no source read yet: as at a first start."""
+    for name in ("sources.json", "defaults-seen", "catalog.json", "news.json"):
+        try:
+            os.remove(store.state.path(name))
+        except OSError:
+            pass
+    shutil.rmtree(store.state.path("sources"), ignore_errors=True)
+    store._errors.clear()
+
+
+class Fetches:
+    """`store.get` played: `answer(url)` gives a doc (an Answer), raises, or
+    gives None for a 404. Each address asked is kept."""
+    def __init__(self, answer):
+        self.answer, self.asked, self.lock = answer, [], threading.Lock()
+
+    def __enter__(self):
+        self.saved, store.get = store.get, self.get
+        return self
+
+    def __exit__(self, *exc):
+        store.get = self.saved
+
+    def get(self, c, url, accept):
+        with self.lock:
+            self.asked.append(url)
+        doc = self.answer(url)
+        return Missing() if doc is None else Answer(doc)
+
+
+def doc(name, *apps, identifier=""):
+    return {"name": name, "identifier": identifier, "apps": [
+        {"bundleIdentifier": b, "name": b.split(".")[-1].title(), "downloadURL": "https://dl.example/%s.ipa" % b,
+         "version": "1"} for b in apps]}
 
 
 class Store(unittest.TestCase):
@@ -121,6 +173,7 @@ class Store(unittest.TestCase):
         started = time.monotonic()
         r = store.get(http.Client(timeout=10), "http://127.0.0.1:%d/apps.json" % port, "application/json")
         self.assertEqual(r.status, 200)
+        r.close()
         self.assertGreaterEqual(time.monotonic() - started, 1)
         t.join(5)
         listener.close()
@@ -173,14 +226,14 @@ class Store(unittest.TestCase):
             self.assertEqual(store.download(v("a.ipa", size=160000000), None), path)     # the checked copy again
             good = hashlib.sha256(ipa).hexdigest()
             self.assertTrue(store.download(v("b.ipa", sha256=good.upper()), lambda d, t: None))
-            for name, words, kw in (("short.ipa", "incomplete", {}), ("cut.ipa", "not a whole IPA", {}),
+            for name, words, kw in (("short.ipa", "broke off", {}), ("cut.ipa", "not a whole IPA", {}),
                                     ("c.ipa", "SHA-256", {"sha256": "00" * 32})):
                 with self.assertRaisesRegex(RuntimeError, words):
                     store.download(v(name, **kw), lambda d, t: None)
                 self.assertFalse(os.path.exists(store.cache_path(v(name, **kw))))
         finally:
             store._client = old
-            listener.close()
+            helpers.stop(listener)
 
     def test_baristores_own_source(self):
         """BariStore's source (the altsource branch's apps.json, 1.4.3) gives
@@ -243,12 +296,11 @@ class Store(unittest.TestCase):
 
 
 class Sources(unittest.TestCase):
+    def setUp(self):
+        clear_sources()
+
     def tearDown(self):
-        for name in ("sources.json", "defaults-seen", "catalog.json"):
-            try:
-                os.remove(store.state.path(name))
-            except OSError:
-                pass
+        clear_sources()
 
     def test_one_file_under_other_addresses(self):
         raw = "raw.githubusercontent.com/luqmanfadlli/nuviomobile-enhanced/enhanced/store.json"
@@ -274,8 +326,8 @@ class Sources(unittest.TestCase):
         listed = store.sources()
         # The retired default leaves the list it joined; the new ones join,
         # BariStore's own among them (1.4.3).
-        self.assertEqual([s["url"] for s in listed], [s["url"] for s in mine if "stremio" not in s["url"]] + [
-            store.OWN, "https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/cmp-rewrite/store.json",
+        self.assertEqual([s["url"] for s in listed], [store.OWN] + [s["url"] for s in mine if "stremio" not in s["url"]] + [
+            "https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/cmp-rewrite/store.json",
             "https://raw.githubusercontent.com/imxieyi/Kernarium/main/sideload/source.json",
             "https://raw.githubusercontent.com/fspecii/LinPad/main/release/source.json"])
         self.assertEqual(store.suggested(listed), [])
@@ -290,9 +342,12 @@ class Sources(unittest.TestCase):
         self.assertEqual([s["name"] for s in store.suggested(listed)], ["BariStore", "LinPad"])
         self.assertEqual([s["url"] for s in store.listed()], [s["url"] for s in listed])
         # Added again by the user, a retired one stays; BariStore's is its own again, first.
-        store.save_sources(listed + [store.source(store.RETIRED[0], "Stremio"), store.source(store.OWN + "/", "BariStore")])
+        with Fetches(lambda url: doc("Again")):
+            store.add(store.RETIRED[0])
+            store.add(store.OWN + "/")
         self.assertIn(store.RETIRED[0], [s["url"] for s in store.sources()])
         self.assertTrue(store.listed()[0]["own"])
+        self.assertEqual(store.listed()[-1]["url"], store.RETIRED[0])
 
     def test_one_identifier_is_one_source(self):
         docs = {
@@ -307,22 +362,9 @@ class Sources(unittest.TestCase):
                  "downloadURL": "https://b.example/e.ipa", "version": "2"}]},
         }
 
-        class R:
-            ok, status = True, 200
-
-            def __init__(self, doc):
-                self.doc = doc
-
-            def json(self):
-                return self.doc
-
-        saved = store.get
-        store.get = lambda c, url, accept: R(docs[url]) if url in docs else Missing()
-        try:
-            store.save_sources([store.source(u, u) for u in docs])
-            catalog, listed = store.refresh()
-        finally:
-            store.get = saved
+        with Fetches(docs.get):
+            store.save_sources([store.source(u, u, n=k) for k, u in enumerate(docs)])
+            catalog, _, listed, _ = store.refresh()
         self.assertEqual([s["url"] for s in listed], ["https://a.example/one.json", "https://b.example/two.json"])
         self.assertEqual(listed[0]["also"], ["https://mirror.example/one.json"])
         self.assertEqual([(v["source"], v.get("app_name")) for v in catalog[0]["versions"]],
@@ -341,29 +383,142 @@ class Sources(unittest.TestCase):
                    "versions": [version("a", "1"), version("b", "1"), version("c", "1")]}]
         store.state.write_private(store.state.path("catalog.json"), json.dumps(cached))
 
-        class R:
-            ok, status = True, 200
-
-            def json(self):
-                return {"name": "c", "apps": [{"bundleIdentifier": "com.x", "name": "X", "version": "2",
-                                               "downloadURL": "https://c.example/2.ipa"}]}
-
-        def get(c, url, accept):
+        def answer(url):
             if not url.startswith("https://c."):
                 raise http.HttpError("timed out")
-            return R()
+            return {"name": "c", "apps": [{"bundleIdentifier": "com.x", "name": "X", "version": "2",
+                                           "downloadURL": "https://c.example/2.ipa"}]}
 
-        saved = store.get
-        store.get = get
-        try:
-            store.save_sources([store.source("https://%s.example/s.json" % n, n) for n in "abc"])
-            catalog, listed = store.refresh()
-        finally:
-            store.get = saved
-        # Both that did not answer keep theirs; the one that did has only its new one.
+        with Fetches(answer):
+            store.save_sources([store.source("https://%s.example/s.json" % n, n, n=k) for k, n in enumerate("abc")])
+            catalog, _, listed, _ = store.refresh()
+            # Both that did not answer keep theirs; the one that did has only its new one.
+            self.assertEqual(sorted((v["source"], v["version"]) for v in catalog[0]["versions"]),
+                             [("a", "1"), ("b", "1"), ("c", "2")])
+            self.assertEqual([s["error"] for s in listed], ["It did not answer in time."] * 2 + [""])
+            # And keep them at the next refresh too, when 1.4.4's catalog is long gone.
+            catalog = store.refresh().catalog
         self.assertEqual(sorted((v["source"], v["version"]) for v in catalog[0]["versions"]),
                          [("a", "1"), ("b", "1"), ("c", "2")])
-        self.assertTrue(listed[0]["error"] and listed[1]["error"] and not listed[2]["error"])
+
+    def test_a_source_is_added_once_it_was_read(self):
+        """M2, E9: an address that does not answer, or is no AltSource, is not
+        added; why is said in a sentence the page translates."""
+        def answer(url):
+            if "slow" in url:
+                raise http.HttpError("timed out")
+            if "nowhere" in url:
+                raise http.HttpError("DNS lookup failed for nowhere.example")
+            if "page" in url:
+                return {"html": True}
+            if "gone" in url:
+                return None
+            return doc("Mine", "com.mine.app", identifier="com.mine.source")
+
+        store.save_sources([])
+        with Fetches(answer) as f:
+            for url, why in (("http://a.example/s.json", "The address must start with https://"),
+                             ("https://a.example/s .json", "The address must start with https://"),
+                             ("https://slow.example/s.json", "It did not answer in time."),
+                             ("https://nowhere.example/s.json", "Its address could not be found."),
+                             ("https://page.example/", "It is not an AltSource."),
+                             ("https://gone.example/s.json", "It answered HTTP 404.")):
+                with self.assertRaises(store.SourceError, msg=url) as e:
+                    store.add(url)
+                self.assertEqual(str(e.exception), why)
+            self.assertEqual(store.sources(), [])
+            s = store.add(" https://mine.example/s.json ")
+            self.assertEqual((s["url"], s["name"], s["identifier"]), ("https://mine.example/s.json", "Mine",
+                                                                      "com.mine.source"))
+            self.assertEqual([x["name"] for x in store.sources()], ["Mine"])
+            # Its apps are there before any refresh.
+            catalog = store.build().catalog
+            self.assertEqual([a["bundle_id"] for a in catalog], ["com.mine.app"])
+            asked = len(f.asked)
+            for again in ("https://www.mine.example/s.json/", "https://mirror.example/s.json"):
+                with self.assertRaises(store.SourceError) as e:
+                    store.add(again)
+                self.assertEqual(str(e.exception), "You have this source already: Mine.")
+            # The same address is not even fetched; another with its identifier is.
+            self.assertEqual(len(f.asked), asked + 1)
+
+    def test_the_list_as_a_refresh_ends(self):
+        """M1: a source added while a refresh runs stays, with its apps; one
+        removed meanwhile does not come back."""
+        go, waiting = threading.Event(), threading.Event()
+
+        def answer(url):
+            if "slow" in url:
+                waiting.set()
+                go.wait(10)
+            return doc(url.split("//")[1].split(".")[0], "com.%s.app" % url.split("//")[1].split(".")[0])
+
+        with Fetches(answer):
+            store.save_sources([store.source("https://slow.example/s.json", "slow", n=0),
+                                store.source("https://gone.example/s.json", "gone", n=1)])
+            out = []
+            t = threading.Thread(target=lambda: out.append(store.refresh()))
+            t.start()
+            self.assertTrue(waiting.wait(10))
+            store.add("https://new.example/s.json")
+            store.remove("https://gone.example/s.json")
+            go.set()
+            t.join(10)
+        catalog, _, listed, _ = out[0]
+        self.assertEqual([s["url"] for s in listed], ["https://slow.example/s.json", "https://new.example/s.json"])
+        self.assertEqual([s["url"] for s in store.sources()], [s["url"] for s in listed])
+        self.assertEqual(sorted(a["bundle_id"] for a in catalog), ["com.new.app", "com.slow.app"])
+        self.assertEqual(sorted(os.listdir(store.state.path("sources"))),
+                         sorted(os.path.basename(store._kept_path(s["url"])) for s in listed))
+
+    def test_off_sources_are_kept_but_not_read_or_shown(self):
+        with Fetches(lambda url: doc(url[8], "com.%s.app" % url[8])) as f:
+            store.save_sources([store.source("https://%s.example/s.json" % n, n, n=k) for k, n in enumerate("ab")])
+            store.refresh()
+            off = store.set_off("https://b.example/s.json", True)
+            self.assertTrue(off["off"])
+            del f.asked[:]
+            catalog, _, listed, _ = store.refresh()
+            self.assertEqual(f.asked, ["https://a.example/s.json"])
+        self.assertEqual([a["bundle_id"] for a in catalog], ["com.a.app"])
+        self.assertEqual([(s["name"], s["off"]) for s in store.sources()], [("a", False), ("b", True)])
+        store.set_off("https://b.example/s.json", False)
+        catalog = store.build().catalog
+        self.assertEqual([a["bundle_id"] for a in catalog], ["com.a.app", "com.b.app"])
+        with self.assertRaises(store.SourceError):
+            store.set_off("https://c.example/s.json", True)
+
+    def test_a_drag_changes_only_the_order_shown(self):
+        """The catalog keeps the details of the source added first (its order
+        is not the one shown: a drag does not change an app's name)."""
+        def answer(url):
+            d = doc(url[8], "com.same.app")
+            d["apps"][0]["name"] = "Named by " + url[8]
+            return d
+
+        with Fetches(answer):
+            store.save_sources([store.source("https://%s.example/s.json" % n, n, n=k) for k, n in enumerate("ab")])
+            store.refresh()
+            store.order(["https://b.example/s.json", "https://a.example/s.json"])
+            catalog, _, listed, _ = store.refresh()
+        self.assertEqual([s["name"] for s in listed], ["b", "a"])
+        self.assertEqual(catalog[0]["name"], "Named by a")
+        # One a drag did not name keeps its place after those it did.
+        store.order(["https://a.example/s.json"])
+        self.assertEqual([s["name"] for s in store.sources()], ["a", "b"])
+
+    def test_a_list_it_cannot_fully_read(self):
+        """M11: what it cannot read in the list is left out, the rest kept."""
+        store.state.write_private(store.state.path("sources.json"), json.dumps([
+            {"url": "https://a.example/s.json", "name": "A", "n": 3, "off": "yes", "also": "x"},
+            "https://b.example/s.json", {"url": 7}, {"url": "ftp://c.example/s.json"}, {"name": "D"},
+            {"url": "https://e.example/s.json", "n": True}, {"url": "https://A.example/s.json/"}]))
+        store.state.write_private(store.state.path("defaults-seen"), "\n".join(u for u, _ in store.DEFAULT_SOURCES))
+        self.assertEqual([(s["url"], s["name"], s["n"], s["off"], s["also"]) for s in store.sources()],
+                         [("https://a.example/s.json", "A", 3, False, []),
+                          ("https://e.example/s.json", "e.example", 5, False, [])])
+        store.state.write_private(store.state.path("sources.json"), "{not json")
+        self.assertEqual(len(store.sources()), len(store.DEFAULT_SOURCES))
 
 
 class Install(unittest.TestCase):
@@ -606,17 +761,17 @@ class MainProfile(unittest.TestCase):
         services.install_profile = lambda session, profile: sent.append(profile)
         self.addCleanup(setattr, services, "install_profile", saved)
         sh = install.Shared(self.cert, [portal.AppId("id", main, "A", {}, 1)], [main])
-        out = install.refresh_profiles(self.portal, self.TEAM, None, [e], sh, lambda s: None)
+        out = install.refresh_profiles(self.portal, self.TEAM, lambda: None, [e], sh, lambda s: None)
         self.assertEqual(out[0][0], "ok")
         self.assertEqual((self.portal.profiles, len(sent)), ([main], 1))
         # Without it each extension's App ID is wanted: one gone needs the full refresh.
         e.options = install.Options()
-        self.assertEqual(install.refresh_profiles(self.portal, self.TEAM, None, [e], sh, lambda s: None)[0][0], "full")
+        self.assertEqual(install.refresh_profiles(self.portal, self.TEAM, lambda: None, [e], sh, lambda s: None)[0][0], "full")
 
     def test_asked_when_ios_refuses_it(self):
         main = "com.a." + self.TEAM
         entry = install.Installed(name="A", bundle_id=main, ids={self.MAIN: main, self.WIDGET: main + ".widget"})
-        job = type("Job", (), {"enterprise": None, "shared": [install.Shared(self.cert, [], [])]})()
+        job = type("Job", (), {"enterprise": None, "cellular": False, "shared": [install.Shared(self.cert, [], [])]})()
         asked = []
 
         def store(answer):
@@ -651,15 +806,19 @@ class MainProfile(unittest.TestCase):
         # The next try keeps the App ID and identifiers of the refused one, and a new app stays new.
         tries = []
 
-        def attempt(job_, ipa, opts, reuse, e, new):
+        def prepare(job_, ipa, opts, reuse, e, new):
             tries.append((opts.main_profile, e.bundle_id, new))
-            if len(tries) == 1:
-                e.bundle_id, e.ids = main, {self.MAIN: main, self.WIDGET: main + ".widget"}
+            return len(tries)
+
+        def put(job_, ready):
+            if ready == 1:
+                fresh.bundle_id, fresh.ids = main, {self.MAIN: main, self.WIDGET: main + ".widget"}
                 raise refused
             return "A is installed."
 
         fresh = install.Installed(name="A")
-        me = type("Store", (), {"_sign_and_install": staticmethod(attempt), "main_profile_refused": staticmethod(
+        me = type("Store", (), {"_prepare": staticmethod(prepare), "_put": staticmethod(put),
+                                "beside_refused": staticmethod(lambda *a: None), "main_profile_refused": staticmethod(
             lambda job_, error, opts, e: app_mod.App.main_profile_refused(store(lambda o: o[0]), job_, error, opts,
                                                                           e))})()
         self.assertEqual(app_mod.App.sign_and_install(me, job, self.ipa, mp, install.Reuse(), fresh),
@@ -718,6 +877,7 @@ class Anisette(unittest.TestCase):
     def test_baristores_source_not_answering_keeps_the_picks(self):
         """The first run of 1.4.3 with BariStore's source not answering: 1.4.2's
         picks, cached, stay, as that source's."""
+        clear_sources()
         pick = {"source": "BariStore", "source_url": "https://github.com/LiveContainer/LiveContainer/releases",
                 "channel": "stable", "version": "3.8.0", "date": "", "url": "https://x/LiveContainer.ipa", "size": 0,
                 "sha256": "", "min_os": "", "notes": "", "warning": "", "copy": ""}
@@ -735,9 +895,10 @@ class Anisette(unittest.TestCase):
             store.save_sources([])
             store.state.write_private(store.state.path("defaults-seen"),
                                       "\n".join(u for u, _ in store.DEFAULT_SOURCES if u != store.OWN))
-            catalog, listed = store.refresh()
+            catalog, _, listed, _ = store.refresh()
         finally:
             store.get = saved
+            clear_sources()
         self.assertEqual([(a["key"], [v["source_url"] for v in a["versions"]]) for a in catalog],
                          [("com.kdt.livecontainer|LiveContainer.ipa", [store.OWN])])
         self.assertTrue(listed[0]["own"] and listed[0]["error"])
@@ -775,30 +936,24 @@ class News(unittest.TestCase):
         self.assertEqual(store.parse_news(doc, "BariStore", store.OWN)[0]["apps"], [])
 
     def test_a_source_that_does_not_answer_keeps_its_news(self):
+        clear_sources()
         store.state.write_private(store.state.path("catalog.json"), "[]")
         store.state.write_private(store.state.path("news.json"), json.dumps([
             {"title": "Kept", "date": "2026-01-01", "source_url": "https://a.example/s.json"},
             {"title": "Gone", "date": "2026-01-01", "source_url": "https://b.example/s.json"}]))
 
-        class R:
-            ok, status = True, 200
-
-            def json(self):
-                return {"name": "b", "apps": [], "news": [{"title": "Fresh", "date": "2026-02-01"}]}
-
-        def get(c, url, accept):
+        def answer(url):
             if url.startswith("https://a.") or url == store.OWN:
                 raise http.HttpError("timed out")
-            return R()
+            return {"name": "b", "apps": [], "news": [{"title": "Fresh", "date": "2026-02-01"}]}
 
-        saved = store.get
-        store.get = get
         try:
-            store.save_sources([store.source("https://%s.example/s.json" % n, n) for n in "ab"])
-            store.refresh()
+            with Fetches(answer):
+                store.save_sources([store.source("https://%s.example/s.json" % n, n, n=k) for k, n in enumerate("ab")])
+                store.refresh()
+            self.assertEqual([n["title"] for n in store.cached_news()], ["Fresh", "Kept"])
         finally:
-            store.get = saved
-        self.assertEqual([n["title"] for n in store.cached_news()], ["Fresh", "Kept"])
+            clear_sources()
 
 
 class Portal(unittest.TestCase):
@@ -954,6 +1109,7 @@ class Small(unittest.TestCase):
         self.assertEqual(r.text(), "posted 1 /echo")        # still the first connection
         r = http.Client(timeout=10, fresh=True).get("http://127.0.0.1:%d/x" % port)
         self.assertEqual(r.text(), " 2 /x")
+        helpers.done(c)
         t.join(5)
         listener.close()
 
@@ -987,10 +1143,463 @@ class Small(unittest.TestCase):
         self.assertTrue(http._dropped(c._idle[("http", "127.0.0.1", port)][0][0]))
         self.assertEqual(c.get("http://127.0.0.1:%d/b" % port).text(), "2")
         self.assertFalse(http._dropped(c._idle[("http", "127.0.0.1", port)][0][0]))
+        helpers.done(c)
         done.set()
         t.join(5)
         listener.close()
 
+
+
+class Newer(unittest.TestCase):
+    # M4, the owner's S16: only a newer version is an update; by its numbers, else by the sources' dates.
+    def test_numbers(self):
+        v = lambda version, date="": {"version": version, "date": date}
+        self.assertTrue(store.newer(v("1.10"), "1.9"))
+        self.assertFalse(store.newer(v("1.9"), "1.10"))           # an older one is no update
+        self.assertFalse(store.newer(v("1.2.0"), "1.2"))
+        self.assertTrue(store.newer(v("2.0 (45)"), "1.9.9"))
+        self.assertFalse(store.newer(v("1.0"), "1.0"))
+
+    def test_dates_when_the_numbers_cannot_tell(self):
+        v = lambda version, date="": {"version": version, "date": date}
+        self.assertTrue(store.newer(v("1.2b", "2026-12-10"), "1.2", "2026-12-01"))
+        self.assertFalse(store.newer(v("1.2b", "2026-11-10"), "1.2", "2026-12-01T10:00:00Z"))
+        self.assertTrue(store.newer(v("nightly", "2026-12-10T10:00:00Z"), "nightly-old", "2026-12-09"))
+        self.assertFalse(store.newer(v("1.2b"), "1.2", "2026-12-01"))     # no date: not told newer
+        self.assertFalse(store.newer(v("1.2b", "2026-12-10"), "1.2"))
+        self.assertFalse(store.newer(v("1.2b", "soon"), "1.2", "2026-12-01"))
+
+
+class Defaults(unittest.TestCase):
+    def tearDown(self):
+        if os.path.exists(state.path("settings.json")):
+            os.remove(state.path("settings.json"))
+
+    def test_use_main_profile_as_the_team_is(self):
+        # Feature 14: unset, the page puts it on for a free team, off for a paid one. 1.4.4's on was its
+        # default (so a paid team's goes off); its off was the user's, and stays.
+        for saved, now in (({"main_profile": True}, ""), ({"main_profile": False}, "off"), ({}, ""),
+                           ({"main_profile": False, "install_main_profile": "on"}, "on")):
+            state.write_private(state.path("settings.json"), json.dumps(saved))
+            self.assertEqual(state.settings()["install_main_profile"], now, saved)
+        self.assertTrue(state.settings()["keep_id"])
+        state.save_settings({"keep_id": False})
+        self.assertFalse(state.settings()["keep_id"])
+
+    def test_an_update_that_fails_keeps_its_ipa(self):
+        # Feature 20: the old IPA goes once the new version is installed, not before.
+        d = state.path("ipas")
+        os.makedirs(d, exist_ok=True)
+        old, new = os.path.join(d, "old.ipa"), os.path.join(d, "new.ipa")
+        for path in (old, new):
+            with open(path, "wb") as f:
+                f.write(b"x")
+        a = app_mod.App()
+        install.save_installed([install.Installed(bundle_id="a.b.TEAM", original_id="a.b", name="A", version="1",
+                                                  ipa_path=old)])
+        a.offer = lambda e: ("a.b", 0, {"version": "2", "url": "https://x/a.ipa"})
+        saved = store.download
+        store.download = lambda v, progress: new
+        self.addCleanup(lambda: (setattr(store, "download", saved), install.save_installed([])))
+
+        def fails(job, ipa, opts, reuse, e):
+            raise app_mod.TaskError("iOS refused it.")
+        a.sign_and_install = fails
+        with self.assertRaises(app_mod.TaskError):
+            a.update_one(None, "a.b.TEAM")
+        self.assertTrue(os.path.exists(old))
+        self.assertEqual(install.installed()[0].ipa_path, old)
+
+        def works(job, ipa, opts, reuse, e):
+            install.save_installed([e])
+        a.sign_and_install = works
+        self.assertEqual(a.update_one(None, "a.b.TEAM"), "A is updated to 2.")
+        self.assertFalse(os.path.exists(old))
+        self.assertEqual(install.installed()[0].ipa_path, new)
+
+
+class Refreshes(unittest.TestCase):
+    """A refresh's one line (S31), Cancel between its apps, and the version
+    it never changes (issue 56)."""
+    DAY = 86400
+
+    def setUp(self):
+        self.app = a = app_mod.App()
+        now = int(time.time())
+        cert = type("Cert", (), {"serial": "C1"})()
+        self.job = app_mod.Job(None, (None, None), portal.Team("TEAM", "Me", "free", True), "udid", "iPhone")
+        self.job.shared[0] = install.Shared(cert, [], ["a.TEAM", "b.TEAM", "c.TEAM"])
+        a.job = lambda signer="": self.job
+        a.finish = lambda job: ""
+        a.signer_of = lambda e, certs: "apple"
+        install.save_installed([install.Installed(bundle_id=i, original_id=i[:1], name=i[:1].upper(), version="1",
+                                                  expires=now + self.DAY // 2) for i in ("a.TEAM", "b.TEAM", "c.TEAM")])
+        saved = install.fetch_profiles, install.install_profiles, store.download, portal.Portal
+        portal.Portal = lambda *args: None
+        plans = [[], ("its App ID b.TEAM expired and is registered again", install.APP_ID_EXPIRED),
+                 ("it is signed with another certificate", install.ANOTHER_CERTIFICATE)]
+        install.fetch_profiles = lambda portal_, team, entries, sh, status: (cert, plans[:len(entries)], {})
+        install.install_profiles = lambda device, fetched, status: [
+            ("ok", now + 6 * self.DAY + 3600, "C1") if p == [] else ("full",) + p for p in fetched[1]]
+
+        def restore():
+            install.fetch_profiles, install.install_profiles, store.download, portal.Portal = saved
+            install.save_installed([])
+        self.addCleanup(restore)
+
+    def resigned(self, fail=None):
+        def resign(job, e):
+            if e.name == fail:
+                raise app_mod.TaskError(app_mod.NOT_LISTED)
+            saved = install.installed()
+            for x in saved:
+                if x.bundle_id == e.bundle_id:
+                    x.expires = int(time.time()) + 7 * self.DAY
+            install.save_installed(saved)
+        return resign
+
+    def run_task(self, job):
+        self.assertTrue(self.app.spawn("Refreshing all apps", None, job))
+        for _ in range(200):
+            task = self.app.snapshot()["task"]
+            if task and task["done"]:
+                return task
+            time.sleep(0.05)
+        self.fail("the task did not end")
+
+    def test_one_line(self):
+        from baristore import main, texts
+        saved = texts.language
+        texts.language = lambda: "en"
+        self.addCleanup(setattr, texts, "language", saved)
+        self.app.resign = self.resigned("C")
+        report = "2 apps refreshed, valid for 6 days. Signed again: B (its App ID had expired). " \
+                 "Not refreshed: C (The installed version is no longer in its source: update it)."
+        with self.assertRaises(app_mod.Summary) as e:
+            self.app.refresh_all()
+        self.assertEqual(str(e.exception), report)
+        task = self.run_task(lambda a: a.refresh_all())
+        self.assertEqual((task["error"], task["summary"]), (report, True))
+        out = io.StringIO()
+        import contextlib
+        with contextlib.redirect_stdout(out):
+            self.assertFalse(main.ended(task, "Couldn't refresh the apps"))
+        self.assertEqual(out.getvalue(), report + "\n", "a Shortcut gets the line alone")
+        # In the page's language, each part on its own: a reason in brackets too (S31).
+        texts.language = lambda: "tr"
+        task = self.run_task(lambda a: a.refresh_all())
+        self.assertEqual(task["error"], "2 uygulama yenilendi, 6 gün geçerli. Yeniden imzalanan: B (App ID'sinin süresi "
+                                        "dolmuştu). Yenilenemeyen: C (Kurulu sürüm artık kaynakta yok, güncelleyin).")
+        texts.language = lambda: "zh"
+        self.assertTrue(self.run_task(lambda a: a.refresh_all())["error"].startswith("已刷新 2 个 App，有效期 6 天。"))
+        texts.language = lambda: "en"
+        self.app.resign = self.resigned()
+        task = self.run_task(lambda a: a.refresh_all())
+        self.assertEqual((task["error"], task["step"]), ("", "3 apps refreshed, valid for 6 days. Signed again: B (its "
+                                                         "App ID had expired); C (it was signed with another "
+                                                         "certificate)."))
+        install.save_installed([])
+        self.assertEqual(self.run_task(lambda a: a.refresh_all())["step"], "No apps to refresh.")
+
+    def test_certificate_apps_apart(self):
+        """A certificate's apps need no refresh: counted apart (owner), the
+        Apple ID's as before; in Arabic and Japanese with their own commas."""
+        from baristore import texts
+        saved = texts.language
+        texts.language = lambda: "en"
+        self.addCleanup(setattr, texts, "language", saved)
+        ent = type("Ent", (), {"serial": "E1"})()
+        entries = install.installed()
+        entries[1].cert_serial = entries[2].cert_serial = "E1"
+        install.save_installed(entries)
+        self.app.signer_of = lambda e, certs: "E1" if e.cert_serial == "E1" else "apple"
+        jobs = {"E1": app_mod.Job(None, (None, None), None, "udid", "iPhone", enterprise=ent)}
+        self.app.job = lambda signer="": jobs.get(signer, self.job)
+        task = self.run_task(lambda a: a.refresh_all())
+        self.assertEqual(task["step"], "1 app refreshed, valid for 6 days. 2 apps with a certificate need no refresh.")
+        texts.language = lambda: "tr"
+        self.assertEqual(self.run_task(lambda a: a.refresh_all())["step"],
+                         "1 uygulama yenilendi, 6 gün geçerli. Sertifikalı 2 uygulama yenileme gerektirmez.")
+        self.assertEqual(texts.clauses("تم تجديد تطبيق واحد.", "مدة الصلاحية: يومان.", "ar"),
+                         "تم تجديد تطبيق واحد، مدة الصلاحية: يومان.")
+        self.assertEqual(texts.clauses("1個のAppを更新しました。", "有効期間は1日です。", "ja"), "1個のAppを更新しました、有効期間は1日です。")
+
+    def test_cancel_between_apps(self):
+        from baristore import texts
+        saved = texts.language
+        texts.language = lambda: "en"
+        self.addCleanup(setattr, texts, "language", saved)
+        asked = []
+
+        def resign(job, e):
+            self.app.cancel_task()
+            self.assertTrue(self.app.snapshot()["task"]["cancelling"])
+            asked.append(self.app.ask("choice", "Asked after Cancel", "", ["Yes"]))     # answered at once
+            self.app.step("Signing %s" % e.name)
+        self.app.resign = resign
+        task = self.run_task(lambda a: a.refresh_all())
+        self.assertEqual(task["error"], "1 app refreshed, valid for 6 days. Not refreshed: B, C (Cancelled).")
+        self.assertEqual(asked, [None])
+        # iOS installing what it was sent: Cancel waits for its end.
+        self.app.uncancellable = True
+        self.app.cancelled.set()
+        task = self.run_task(lambda a: (a.step("Installing 50%"), "installed")[1])
+        self.assertEqual((task["error"], task["step"]), ("", "installed"))
+        self.app.uncancellable = False
+        self.app.cancelled.set()
+        self.app.step("Not on the task's thread: no Cancel here")
+
+    def ipa(self, version, build, identifier="a"):
+        path = os.path.join(state.path("ipas"), "%s-%s-%s.zip" % (identifier, version, build))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        info = plistlib.dumps({"CFBundleIdentifier": identifier, "CFBundleShortVersionString": version,
+                               "CFBundleVersion": build, "CFBundleExecutable": "A", "CFBundleName": "A"})
+        helpers.make_ipa(path, [("Payload/A.app/Info.plist", info, 0o644), ("Payload/A.app/A", b"x", 0o755)])
+        return path
+
+    def test_the_installed_version_again(self):
+        """Issue 56: the stored IPA cleared, a refresh downloads the version
+        installed, never another (S23)."""
+        got = []
+        served = {}
+
+        def download(v, progress):
+            got.append(v["url"])
+            if v["url"] not in served:
+                raise RuntimeError("The IPA could not be downloaded. It answered HTTP 404.")
+            path = os.path.join(state.path("ipas"), "dl-%d.ipa" % len(got))
+            shutil.copy(served[v["url"]], path)
+            return path
+        store.download = download
+        listed = lambda version, url: {"version": version, "url": url, "source_url": "https://s/x.json",
+                                       "channel": "", "date": "", "size": 0, "sha256": ""}
+        a = self.app
+        a.i["catalog"] = [{"key": "a", "bundle_id": "a", "versions": [listed("2.0", "https://s/2.ipa"),
+                                                                     listed("1.0", "https://s/1.ipa")]}]
+        e = install.Installed(bundle_id="a.TEAM", original_id="a", name="A", version="1.0", store_key="a",
+                              origin="https://s/x.json", source_url="https://s/latest.ipa", ipa_version="1.0",
+                              ipa_build="10", ipa_path="/gone.ipa")
+        served.update({"https://s/1.ipa": self.ipa("1.0", "10"), "https://s/2.ipa": self.ipa("2.0", "20"),
+                       "https://s/latest.ipa": self.ipa("2.0", "20")})
+        path = a.same_version(e)
+        self.assertEqual((got[-1], bundle.peek(path).version), ("https://s/1.ipa", "1.0"))
+        # Not listed now: where it came from, if that still gives it.
+        a.i["catalog"][0]["versions"].pop()
+        with self.assertRaises(app_mod.TaskError) as no:
+            a.same_version(e)
+        self.assertEqual((str(no.exception), got[-1]), (app_mod.NOT_LISTED, "https://s/latest.ipa"))
+        self.assertEqual([n for n in os.listdir(state.path("ipas")) if n.startswith("dl-")], ["dl-1.ipa"],
+                         "the other version is not kept")
+        served["https://s/latest.ipa"] = self.ipa("1.0", "11")
+        with self.assertRaises(app_mod.TaskError):
+            a.same_version(e)                   # another build of 1.0
+        served["https://s/latest.ipa"] = self.ipa("1.0", "10")
+        self.assertEqual(bundle.peek(a.same_version(e)).build, "10")
+        served["https://s/latest.ipa"] = self.ipa("1.0", "10", "b")
+        with self.assertRaises(app_mod.TaskError):
+            a.same_version(e)                   # another app
+        del served["https://s/latest.ipa"]
+        with self.assertRaises(app_mod.TaskError) as no:
+            a.same_version(e)
+        self.assertEqual(str(no.exception), app_mod.NOT_LISTED)
+        # Signed by 1.4.4: the version its source listed.
+        old = install.Installed(bundle_id="a.TEAM", original_id="a", name="A", version="1.0 (10)", store_key="a",
+                                source_url="https://s/old.ipa", ipa_path="/gone.ipa")
+        served["https://s/old.ipa"] = self.ipa("1.0", "10")
+        self.assertTrue(a.same_version(old))
+        # A file the user chose: nothing to download it from.
+        e.source_url = ""
+        with self.assertRaises(app_mod.TaskError) as no:
+            a.same_version(e)
+        self.assertIn("Add it again with Add IPA", str(no.exception))
+
+    def test_same_version(self):
+        self.assertTrue(store.same_version("1.2", "45", "1.2"))
+        self.assertTrue(store.same_version("1.2", "45", "v1.2.0"))
+        self.assertTrue(store.same_version("1.2.0", "45", "1.2.0 (45)"))
+        self.assertFalse(store.same_version("1.3", "45", "1.2"))
+        self.assertFalse(store.same_version("nightly", "", "1.2"))
+
+
+class MobileData(unittest.TestCase):
+    """S27: off Wi-Fi on mobile data a task the page started asks; Apple
+    and downloads first, then the device's part in Airplane Mode, once."""
+
+    def setUp(self):
+        from baristore.pairing import netinfo
+        self.net = {"wifi": False, "cellular": True}
+        saved = netinfo.wifi_joined, netinfo.cellular_up
+        netinfo.wifi_joined = lambda: self.net["wifi"]
+        netinfo.cellular_up = lambda: self.net["cellular"]
+        self.addCleanup(lambda: (setattr(netinfo, "wifi_joined", saved[0]), setattr(netinfo, "cellular_up", saved[1])))
+        self.app = app_mod.App()
+        self.answers = []
+        self.app.ask = lambda kind, title, message, options=(): (self.answers.append(title), self.answer)[1]
+
+    def test_asked_once_and_only_by_the_page(self):
+        a = self.app
+        self.answer = "Continue on mobile data"
+        a.task_request = {"action": "install"}
+        self.assertTrue(a.mobile_data())
+        self.assertTrue(a.mobile_data())
+        self.assertEqual(self.answers, ["No Wi-Fi"])
+        for request in ({"action": "refresh_all", "command": True}, {}):     # a Shortcut's; one without a page
+            a.on_mobile_data, a.task_request = None, request
+            self.assertFalse(a.mobile_data())
+        a.on_mobile_data, a.task_request = None, {"action": "install"}
+        self.answer = "Cancel"
+        with self.assertRaises(app_mod.TaskError) as e:
+            a.mobile_data()
+        self.assertEqual(str(e.exception), "Not on Wi-Fi. Join Wi-Fi and try again.")
+        a.on_mobile_data, self.answer = None, "Continue in Airplane Mode"     # JIT's: no mobile data is used
+        self.assertTrue(a.mobile_data(jit=True))
+        self.net["wifi"] = True
+        a.on_mobile_data = None
+        self.assertFalse(a.mobile_data())
+
+    def test_airplane_mode_then_the_device(self):
+        a = self.app
+        seen = iter([True, True, False])
+        from baristore.pairing import netinfo
+        netinfo.cellular_up = lambda: next(seen)
+        saved = time.sleep
+        time.sleep = lambda s: None
+        self.addCleanup(setattr, time, "sleep", saved)
+        a.device = lambda wait=True, airplane=False: ("session", airplane)
+        self.assertEqual(a.airplane(), ("session", True))
+        self.assertTrue(a.airplane_asked)
+        job = app_mod.Job(None, None, None, "udid", "iPhone", reach=lambda: "reached")
+        self.assertTrue(job.cellular)
+        self.assertEqual(job.device_ids([{"bundle_id": "a.b"}, {}]), ["a.b"], "the list last read")
+        self.assertEqual((job.session, job.session), ("reached", "reached"))
+
+    def test_apple_first_then_airplane_mode(self):
+        a, events = self.app, []
+        cert = type("Cert", (), {"serial": "C1"})()
+        job = app_mod.Job(None, (None, None), portal.Team("TEAM", "Me", "free", True), "udid", "iPhone",
+                          reach=lambda: events.append("Airplane Mode") or "session")
+        job.shared[0] = install.Shared(cert, [], [])
+        entries = [install.Installed(bundle_id=i, name=i[0].upper()) for i in ("a.TEAM", "b.TEAM")]
+        saved = install.fetch_profiles, install.install_profiles, portal.Portal
+        self.addCleanup(lambda: (setattr(install, "fetch_profiles", saved[0]),
+                                 setattr(install, "install_profiles", saved[1]), setattr(portal, "Portal", saved[2])))
+        portal.Portal = lambda *args: None
+        a.forget_missing = lambda on: self.fail("nothing is forgotten by the list last read")
+        install.fetch_profiles = lambda p, team, es, sh, status: events.append("profiles from Apple") or (
+            cert, [[], ("signed with another", install.ANOTHER_CERTIFICATE)], {})
+
+        def put_profiles(device, fetched, status):
+            events.append("profiles on the device: %s" % device())
+            return [("ok", 0, "C1"), ("full", "signed with another", install.ANOTHER_CERTIFICATE)]
+        install.install_profiles = put_profiles
+        a.resign = lambda job_, e, later=False: events.append("%s signed, later: %s" % (e.name, later)) or e.name
+        a.install_ready = lambda job_, ready: events.append("%s installed on %s" % (ready, job_.session))
+        report = app_mod.Report()
+        a.refresh_apple(job, entries, report)
+        self.assertEqual(events, ["profiles from Apple", "B signed, later: True", "Airplane Mode",
+                                  "profiles on the device: session", "B installed on session"])
+        self.assertEqual((report.ok, report.again), (["a.TEAM", "b.TEAM"], [("B", install.ANOTHER_CERTIFICATE)]))
+
+    def test_said_at_the_end(self):
+        a = self.app
+
+        def job(app):
+            app.airplane_asked = True
+            return "A is installed."
+        self.assertTrue(a.spawn("Installing A", {"action": "install"}, job))
+        for _ in range(100):
+            task = a.snapshot()["task"]
+            if task and task["done"]:
+                break
+            time.sleep(0.05)
+        self.assertEqual(task["step"], "A is installed. You can turn off Airplane Mode now.")
+
+
+class Offline(unittest.TestCase):
+    def setUp(self):
+        clear_sources()
+
+    def tearDown(self):
+        clear_sources()
+
+    def test_one_warning_when_no_address_is_found(self):
+        # Issue 60 (S26): every source's address not found is a-Shell off the internet; one source that answers
+        # is not.
+        saved = store.read_source
+        self.addCleanup(setattr, store, "read_source", saved)
+        store.save_sources([store.source("https://a.example/s.json", "A", n=0),
+                            store.source("https://b.example/s.json", "B", n=1)])
+        found = {}
+
+        def read(url, c=None):
+            if url not in found:
+                raise store.SourceError(store.why(http.HttpError("DNS lookup failed (nodename nor servname provided)")))
+            return found[url]
+        store.read_source = read
+        store.refresh()
+        self.assertTrue(store.offline())
+        found["https://a.example/s.json"] = {"url": "https://a.example/s.json", "name": "A", "identifier": "a",
+                                             "apps": [], "news": []}
+        store.refresh()
+        self.assertFalse(store.offline())
+
+
+class SelfUpdate(unittest.TestCase):
+    def test_the_version_updates_shows(self):
+        # E21: Updates shows BariStore as the other apps: the version the branch holds, and Now (its own).
+        from baristore import update
+        saved = update.published
+        self.addCleanup(setattr, update, "published", saved)
+        a = app_mod.App()
+        for published, shown in (("99.0.0", "99.0.0"), (update.VERSION, None), ("0.1.0", None)):
+            update.published = lambda: published
+            a.check_self_update()
+            self.assertEqual(a.snapshot()["self_update"], shown)
+
+
+class ReadJson(unittest.TestCase):
+    # The page asks for the state every 0.9 s: settings and installed apps are read again only when they changed.
+    def test_read_again_once_changed(self):
+        state.save_settings({"theme": "dark"})
+        self.assertEqual(state.settings()["theme"], "dark")
+        state.settings()["anisette_servers"].append("https://x")      # a caller's change stays its own
+        self.assertEqual(state.settings()["anisette_servers"], [])
+        state.save_settings({"theme": "light"})
+        self.assertEqual(state.settings()["theme"], "light")
+        install.save_installed([install.Installed(bundle_id="a.b.TEAM", name="A", version="1")])
+        e = install.installed()[0]
+        e.ids["x"] = "y"
+        self.assertEqual(install.installed()[0].ids, {})
+        install.save_installed([install.Installed(bundle_id="a.b.TEAM", name="A", version="2")])
+        self.assertEqual(install.installed()[0].version, "2")
+        install.save_installed([])
+        state.save_settings({"theme": "system"})
+
+    def test_what_another_build_left(self):
+        """M11: settings and installed apps another build wrote (keys this one does not know, values of another
+        type, entries that are no record) are read for what they hold of this one's; the page's state is made."""
+        settings_path, registry = state.path("settings.json"), install.registry_path()
+        self.addCleanup(lambda: (install.save_installed([]), state.write_private(settings_path, "{}")))
+        state.write_private(settings_path, json.dumps({
+            "theme": "dark", "swipe": "bridge", "keep_id": "yes", "news_off": "all", "jit_scripts": [],
+            "anisette_servers": [7, "https://a.example"], "language": None, "setup_done": True}))
+        s = state.settings()
+        self.assertEqual((s["theme"], s["keep_id"], s["news_off"], s["jit_scripts"], s["language"], s["setup_done"]),
+                         ("dark", True, [], {}, "", True))
+        self.assertNotIn("swipe", s)
+        state.write_private(registry, json.dumps([
+            1, "com.a", None, {"bundle_id": 5, "name": ["x"], "ids": [], "options": "bad", "expires": "soon"},
+            {"bundle_id": "com.b.TEAM", "name": "B", "version": "2", "ipa_build": 3, "shelf": {"x": 1}}]))
+        entries = install.installed()
+        self.assertEqual([(e.bundle_id, e.name, e.ids, e.expires, e.ipa_build) for e in entries],
+                         [("com.b.TEAM", "B", {}, 0, "")])
+        self.assertNotIn("shelf", entries[0].json())
+        a = app_mod.App()
+        self.assertEqual([x["name"] for x in a.snapshot()["installed"]], ["B"])
+        state.write_private(registry, "[{broken")
+        self.assertEqual(install.installed(), [])
+        state.write_private(settings_path, "\x00")
+        self.assertEqual(state.settings()["theme"], "system")
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,28 @@
+{
+  "name": "BariStore Test Source",
+  "identifier": "io.github.barismd.baristore.test-source",
+  "subtitle": "Only for trying BariStore's links: its apps install nothing.",
+  "apps": [
+    {
+      "name": "Test App",
+      "bundleIdentifier": "io.github.barismd.baristore.testapp",
+      "developerName": "BariStore",
+      "version": "1.0",
+      "versionDate": "2026-12-15",
+      "downloadURL": "https://raw.githack.com/barismd/BariStore/test/docs/dev/files/picture.png",
+      "localizedDescription": "A test app of the link test page. Its IPA is a picture: installing it fails.",
+      "size": 139
+    },
+    {
+      "name": "Second Test App",
+      "bundleIdentifier": "io.github.barismd.baristore.testapp2",
+      "developerName": "BariStore",
+      "version": "1.0",
+      "versionDate": "2026-12-15",
+      "downloadURL": "https://raw.githack.com/barismd/BariStore/test/docs/dev/files/picture.png",
+      "localizedDescription": "The test source's second app.",
+      "size": 139
+    }
+  ],
+  "news": []
+}

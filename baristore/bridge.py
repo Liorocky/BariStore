@@ -1,0 +1,631 @@
+"""The a-Shell bridge (1.5.0, the owner's S1): BariStore runs inside a-Shell's
+own process, so Python reaches the web view that shows the page and changes
+what a-Shell set on it, while BariStore runs, and puts it back as it quits.
+Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
+
+* The browser is one WKWebView per window, SceneDelegate's `webView` ("The
+  WkWebView used for browsing", SceneDelegate.swift:5352). a-Shell turns
+  WebKit's back and forward swipes on (ContentView.swift:1242): WebKit then
+  shows a picture of the page swiped to, white where it has none (the white
+  pages, ViewGestureControllerIOS.mm). Off, there is no picture at all, and
+  every swipe is the page's own (nav.js).
+* a-Shell adds a left edge pan of its own that goes back to the terminal when
+  the page cannot go back (ContentView.swift:1254-1258): turned off as well,
+  as the page's swipe goes back by itself.
+* The "a-Shell navigator" bar (a SwiftUI NavigationView, its four buttons)
+  is hidden, the owner's S6; SwiftUI may show it again, so the page asks for
+  it again when its size changes, a few times at most.
+* "hideWebView", a-Shell's own notification (ContentView.swift:1523-1528),
+  takes every window back to its terminal (M19, S20); "showWebView" with a
+  web view shows that window's.
+* a-Shell writes each ashell:// link it opens to its log
+  (SceneDelegate.swift:5677) and, on an iPhone, runs its command after the
+  command running in that window (5684-5697): BariStore's own, so the link
+  waits for BariStore to quit. The process's own log is read (OSLogStore,
+  iOS 15) to open the link at once (S28); `links.py`.
+* iPad windows are scenes: one is brought in front and another closed by
+  UIApplication's own requests (S29).
+
+Only public calls: the Objective-C runtime (objc_getClass, sel_registerName,
+objc_msgSend, class_getInstanceVariable, object_getIvar), NSInvocation and
+performSelectorOnMainThread:withObject:waitUntilDone: (UIKit and WebKit are
+changed on the main thread only, and WebKit read there too, through an
+NSPredicate that answers yes or no), NSNotificationCenter and OSLogStore.
+Nothing calls back into Python: nothing of BariStore's is left in a-Shell
+once it quits. Each step is checked; one that fails undoes what was done,
+and the page goes on with the web alone (nav.js). Off a device (Linux, the
+tests) there is no runtime and the bridge does nothing. Untested on a device
+until the owner says so."""
+
+import ctypes
+import os
+import threading
+import time
+
+from . import ashell
+from .log import line as log
+
+MAIN_WAIT = 3.0         # seconds a call on the main thread may take; later, the bridge is let go
+NAV_AGAIN = 6           # how many times the navigator bar is hidden again (SwiftUI showing it each time)
+UI_RECT_EDGE_LEFT = 2
+OS_LOG_STORE_CURRENT_PROCESS = 1
+
+_id, _sel, _bool, _long, _ulong, _double = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_long,
+                                            ctypes.c_ulong, ctypes.c_double)
+
+
+class Missing(Exception):
+    """What the bridge needs is not there (a class, a method, the web view)."""
+
+
+class Runtime:
+    """The Objective-C runtime, through ctypes. Each message is sent with its
+    own prototype (arm64 needs the exact one)."""
+
+    FRAMEWORKS = ("/System/Library/Frameworks/Foundation.framework/Foundation",
+                  "/System/Library/Frameworks/UIKit.framework/UIKit",
+                  "/System/Library/Frameworks/WebKit.framework/WebKit")
+
+    def __init__(self):
+        self.objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+        for path in self.FRAMEWORKS:
+            ctypes.CDLL(path)
+        o = self.objc
+        o.objc_getClass.restype, o.objc_getClass.argtypes = _id, [ctypes.c_char_p]
+        o.sel_registerName.restype, o.sel_registerName.argtypes = _sel, [ctypes.c_char_p]
+        o.object_getClass.restype, o.object_getClass.argtypes = _id, [_id]
+        o.class_getInstanceVariable.restype, o.class_getInstanceVariable.argtypes = _id, [_id, ctypes.c_char_p]
+        o.object_getIvar.restype, o.object_getIvar.argtypes = _id, [_id, _id]
+        self.send_at = ctypes.cast(o.objc_msgSend, ctypes.c_void_p).value
+        self.protos = {}
+        self.stuck = False
+
+    def cls(self, name):
+        c = self.objc.objc_getClass(name.encode())
+        if not c:
+            raise Missing("no class %s" % name)
+        return c
+
+    def sel(self, name):
+        return self.objc.sel_registerName(name.encode())
+
+    def send(self, obj, name, *args, restype=_id, argtypes=()):
+        """[obj name args…] on this thread."""
+        key = (restype, tuple(argtypes))
+        fn = self.protos.get(key)
+        if fn is None:
+            fn = self.protos[key] = ctypes.CFUNCTYPE(restype, _id, _sel, *argtypes)(self.send_at)
+        return fn(obj, self.sel(name), *args)
+
+    def responds(self, obj, name):
+        return bool(obj) and self.send(obj, "respondsToSelector:", self.sel(name), restype=_bool, argtypes=[_sel])
+
+    def kind_of(self, obj, class_name):
+        try:
+            return bool(obj) and self.send(obj, "isKindOfClass:", self.cls(class_name), restype=_bool, argtypes=[_id])
+        except Missing:
+            return False
+
+    def string(self, text):
+        return self.send(self.cls("NSString"), "stringWithUTF8String:", text.encode(), argtypes=[ctypes.c_char_p])
+
+    def text(self, obj):
+        if not obj:
+            return ""
+        raw = self.send(obj, "UTF8String", restype=ctypes.c_char_p)
+        return raw.decode("utf-8", "replace") if raw else ""
+
+    def ivar(self, obj, name):
+        """A stored property of a Swift class made for Objective-C (its ivar)."""
+        v = self.objc.class_getInstanceVariable(self.objc.object_getClass(obj), name.encode())
+        return self.objc.object_getIvar(obj, v) if v else None
+
+    def items(self, collection):
+        """The objects of an NSArray or NSSet."""
+        if not collection:
+            return []
+        if self.responds(collection, "allObjects"):
+            collection = self.send(collection, "allObjects")
+        n = self.send(collection, "count", restype=_ulong)
+        return [self.send(collection, "objectAtIndex:", i, argtypes=[_ulong]) for i in range(n)]
+
+    def pool(self):
+        return Pool(self)
+
+    def nslog(self, text):
+        """A line in this process's log, as a-Shell's own NSLog writes them."""
+        foundation = ctypes.CDLL(self.FRAMEWORKS[0])
+        foundation.NSLog.restype, foundation.NSLog.argtypes = None, [_id]
+        foundation.NSLog(self.string(text.replace("%", "%%")))
+
+    def log_store(self):
+        """OSLogStore of this process (iOS 15), retained; None when there is none."""
+        ctypes.CDLL("/System/Library/Frameworks/OSLog.framework/OSLog")
+        err = _id()
+        store = self.send(self.cls("OSLogStore"), "storeWithScope:error:", OS_LOG_STORE_CURRENT_PROCESS,
+                          ctypes.byref(err), argtypes=[_long, ctypes.POINTER(_id)])
+        if store:
+            self.send(store, "retain")
+        return store or None
+
+    def log_lines(self, store, since, word):
+        """(when, line) of the lines of `store` since `since` (wall time) with `word`."""
+        date = self.send(self.cls("NSDate"), "dateWithTimeIntervalSince1970:", since, argtypes=[_double])
+        position = self.send(store, "positionWithDate:", date, argtypes=[_id])
+        pred = self.send(self.cls("NSPredicate"), "predicateWithFormat:",
+                         self.string("composedMessage CONTAINS '%s'" % word), argtypes=[_id])
+        err = _id()
+        entries = self.send(store, "entriesEnumeratorWithOptions:position:predicate:error:", 0, position, pred,
+                            ctypes.byref(err), argtypes=[_ulong, _id, _id, ctypes.POINTER(_id)])
+        out = []
+        while entries and len(out) < 200:
+            entry = self.send(entries, "nextObject")
+            if not entry:
+                break
+            at = self.send(self.send(entry, "date"), "timeIntervalSince1970", restype=_double)
+            out.append((at, self.text(self.send(entry, "composedMessage"))))
+        return out
+
+    def on_main(self, obj, name, args=(), ret=None):
+        """[obj name args…] on the main thread, its answer when `ret` (a
+        ctypes scalar type) is given. `args`: (ctypes type, value) each. A
+        call that does not come back in MAIN_WAIT leaves the bridge stuck."""
+        if self.stuck:
+            raise Missing("the main thread did not answer before")
+        sel = self.sel(name)
+        sig = self.send(obj, "methodSignatureForSelector:", sel, argtypes=[_sel])
+        if not sig:
+            raise Missing("no method %s" % name)
+        inv = self.send(self.cls("NSInvocation"), "invocationWithMethodSignature:", sig, argtypes=[_id])
+        self.send(inv, "setTarget:", obj, restype=None, argtypes=[_id])
+        self.send(inv, "setSelector:", sel, restype=None, argtypes=[_sel])
+        kept = []
+        for i, (kind, value) in enumerate(args):
+            buf = kind(value)
+            kept.append(buf)
+            self.send(inv, "setArgument:atIndex:", ctypes.addressof(buf), i + 2, restype=None, argtypes=[_id, _long])
+        self.send(inv, "retainArguments", restype=None)
+        self.send(inv, "retain")
+        done = threading.Event()
+
+        def perform():
+            self.send(inv, "performSelectorOnMainThread:withObject:waitUntilDone:", self.sel("invoke"), None, True,
+                      restype=None, argtypes=[_sel, _id, _bool])
+            done.set()
+
+        threading.Thread(target=perform, daemon=True, name="bridge-main").start()
+        if not done.wait(MAIN_WAIT):
+            self.stuck = True       # the invocation stays kept: the main thread may still run it
+            raise Missing("the main thread did not answer %s" % name)
+        try:
+            if ret is None:
+                return None
+            buf = ret()
+            self.send(inv, "getReturnValue:", ctypes.addressof(buf), restype=None, argtypes=[_id])
+            return buf.value
+        finally:
+            self.send(inv, "release", restype=None)
+
+
+class Pool:
+    """An autorelease pool around what one call of the bridge makes."""
+
+    def __init__(self, rt):
+        self.rt = rt
+
+    def __enter__(self):
+        self.pool = self.rt.send(self.rt.send(self.rt.cls("NSAutoreleasePool"), "alloc"), "init")
+        return self
+
+    def __exit__(self, *exc):
+        self.rt.send(self.pool, "drain", restype=None)
+
+
+def context():
+    """This thread's a-Shell window (its scene session's identifier), from
+    ios_system's context, which a-Shell sets for a command's own thread
+    (SceneDelegate.swift:5247-5253); "" elsewhere (one of Python's threads,
+    off a device)."""
+    if not ashell.is_ashell():
+        return ""
+    try:
+        get = ctypes.CDLL(None).ios_getContext
+    except (OSError, AttributeError):
+        return ""
+    get.restype, get.argtypes = ctypes.c_void_p, []
+    at = get()
+    return ctypes.string_at(at).decode("utf-8", "replace") if at else ""
+
+
+class View:
+    """A web view that shows the page, as the bridge changed it."""
+
+    def __init__(self, web_view):
+        self.web_view = web_view        # retained while kept
+        self.edges = []                 # a-Shell's edge pans turned off (retained)
+        self.nav = None                 # the navigation controller whose bar is hidden (retained)
+        self.nav_again = 0
+
+
+class Bridge:
+    """What the bridge changed in a-Shell, to put it back. `on`: the page's
+    swipes are its own (WebKit's and a-Shell's are off) in every window that
+    shows it."""
+
+    def __init__(self, runtime=None):
+        self.rt = runtime
+        self.lock = threading.RLock()
+        self.on = False
+        self.views = []
+        self.page_url = ""
+        self.given_up = False           # a step failed: the page goes on with the web alone
+        self.log_store = None           # OSLogStore of this process, once it was seen to work
+        self.read_since = 0.0
+
+    @classmethod
+    def make(cls):
+        """The bridge where it can be (a-Shell on iOS), else one that does nothing."""
+        if not ashell.is_ashell() or not os.path.exists("/usr/lib/libobjc.A.dylib"):
+            return cls(None)
+        try:
+            return cls(Runtime())
+        except (OSError, AttributeError, Missing) as e:
+            log("bridge: no Objective-C runtime (%s): the page goes on alone" % e)
+            return cls(None)
+
+    def state(self):
+        """For the page (its `bridge`): whether its swipes are its own, and
+        whether links reach a running BariStore on an iPhone."""
+        return {"on": self.on, "bar": self.on and all(v.nav is not None for v in self.views),
+                "links": self.log_store is not None}
+
+    # ------------------------------------------------------------ the web views
+    def start(self, page_url):
+        """Turns WebKit's and a-Shell's swipes off and hides the navigator
+        bar on each web view that shows `page_url`, those it did not yet;
+        whether the page's swipes are its own. Asked again as the page loads
+        and comes in front (another window may show it now, SwiftUI may have
+        made a-Shell's edge pan again). A step that fails puts everything
+        back, for good: the page goes on with the web alone."""
+        if self.rt is None or self.given_up:
+            return False
+        with self.lock:
+            self.page_url = page_url
+            try:
+                with self.rt.pool():
+                    found = self._find_web_views()
+                    if not found and not self.views:
+                        return False        # not shown yet: asked again
+                    for wv in found:
+                        view = next((v for v in self.views if v.web_view == wv), None)
+                        if view is None:
+                            view = self._take(wv)
+                        self._edges_off(view)
+                        self._hide_bar(view)
+                if not self.on:
+                    log("bridge: on (WebKit's and a-Shell's swipes off%s)" %
+                        (", navigator bar hidden" if self.state()["bar"] else ""))
+                self.on = True
+                return True
+            except Exception as e:      # a runtime that is not as read: never a crash of BariStore
+                log("bridge: could not start (%s): the page swipes by itself, with the web alone" % e)
+                self.given_up = True
+                self._undo()
+                return False
+
+    def _find_web_views(self):
+        """Each window's browser (SceneDelegate's `webView`) that shows the
+        page: asked on the main thread whether its address is the page's."""
+        rt = self.rt
+        app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+        shows = rt.send(rt.cls("NSPredicate"), "predicateWithFormat:",
+                        rt.string("URL.absoluteString BEGINSWITH '%s'" % self.page_url), argtypes=[_id])
+        out = []
+        for scene in rt.items(rt.send(app, "connectedScenes")):
+            wv = self._browser(scene)
+            if wv and rt.on_main(shows, "evaluateWithObject:", [(_id, wv)], ret=_bool):
+                out.append(wv)
+        return out
+
+    def _browser(self, scene):
+        delegate = self.rt.send(scene, "delegate")
+        wv = self.rt.ivar(delegate, "webView") if delegate else None
+        return wv if wv and self.rt.kind_of(wv, "WKWebView") else None
+
+    def _take(self, wv):
+        rt = self.rt
+        if not rt.responds(wv, "setAllowsBackForwardNavigationGestures:"):
+            raise Missing("the web view takes no swipe setting")
+        rt.send(wv, "retain")
+        view = View(wv)
+        self.views.append(view)
+        rt.on_main(wv, "setAllowsBackForwardNavigationGestures:", [(_bool, False)])
+        if rt.on_main(wv, "allowsBackForwardNavigationGestures", ret=_bool):
+            raise Missing("WebKit's swipes stayed on")
+        return view
+
+    def _edges_off(self, view):
+        """a-Shell's left edge pans on the web view (SwiftUI may add one more
+        each time it makes the view), off."""
+        rt = self.rt
+        for r in rt.items(rt.send(view.web_view, "gestureRecognizers")):
+            if rt.kind_of(r, "UIScreenEdgePanGestureRecognizer") and \
+                    rt.send(r, "edges", restype=_ulong) & UI_RECT_EDGE_LEFT and rt.send(r, "isEnabled", restype=_bool):
+                rt.on_main(r, "setEnabled:", [(_bool, False)])
+                if rt.send(r, "isEnabled", restype=_bool):
+                    raise Missing("a-Shell's edge pan stayed on")
+                rt.send(r, "retain")
+                view.edges.append(r)
+        if not view.edges:
+            log("bridge: a-Shell's edge pan was not found (its swipe at the left edge may go to the terminal)")
+
+    def hide_bar(self):
+        """The navigator bar hidden again where SwiftUI showed it (the page
+        asks as its size changes); whether it is hidden everywhere."""
+        if self.rt is None or not self.on:
+            return False
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    for view in self.views:
+                        self._hide_bar(view)
+            except Exception as e:
+                log("bridge: the navigator bar stays (%s)" % e)
+            return self.state()["bar"]
+
+    def _hide_bar(self, view):
+        """Hides the "a-Shell navigator" bar over `view` (S6); left as it is
+        when it cannot be, or keeps coming back."""
+        rt = self.rt
+        if view.nav_again > NAV_AGAIN:
+            return
+        nav = view.nav or self._navigation(view.web_view)
+        if nav is None:
+            return
+        if not rt.on_main(nav, "isNavigationBarHidden", ret=_bool):
+            if view.nav is not None:
+                view.nav_again += 1
+                if view.nav_again > NAV_AGAIN:
+                    log("bridge: the navigator bar keeps coming back: left as it is")
+                    self._show_bar(view)
+                    return
+            rt.on_main(nav, "setNavigationBarHidden:animated:", [(_bool, True), (_bool, False)])
+            if not rt.on_main(nav, "isNavigationBarHidden", ret=_bool):
+                log("bridge: the navigator bar could not be hidden")
+                return
+        if view.nav is None:
+            rt.send(nav, "retain")
+            view.nav = nav
+
+    def _navigation(self, web_view):
+        """The navigation controller over the web view (its responders up)."""
+        rt = self.rt
+        r = web_view
+        for _ in range(64):
+            r = rt.send(r, "nextResponder")
+            if not r:
+                return None
+            if rt.kind_of(r, "UIViewController"):
+                nav = r if rt.kind_of(r, "UINavigationController") else rt.send(r, "navigationController")
+                if nav:
+                    return nav
+        return None
+
+    def _show_bar(self, view):
+        nav, view.nav = view.nav, None
+        if nav is not None:
+            try:
+                self.rt.on_main(nav, "setNavigationBarHidden:animated:", [(_bool, False), (_bool, False)])
+            finally:
+                self.rt.send(nav, "release", restype=None)
+
+    def shown(self):
+        """Whether a web view that shows the page is in a window now (not
+        a-Shell's terminal in front of it)."""
+        if not self.on:
+            return False
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    there = self.rt.send(self.rt.cls("NSPredicate"), "predicateWithFormat:",
+                                         self.rt.string("window != nil"), argtypes=[_id])
+                    return any(self.rt.on_main(there, "evaluateWithObject:", [(_id, v.web_view)], ret=_bool)
+                               for v in self.views)
+            except Exception as e:
+                log("bridge: could not tell whether the page is shown (%s)" % e)
+                return False
+
+    def window_shows(self, window, page_url=""):
+        """Whether the a-Shell window `window` (its session's identifier)
+        shows the page in its browser (M8: brought in front, not loaded again)."""
+        page_url = page_url or self.page_url
+        if self.rt is None or not window or not page_url:
+            return False
+        rt = self.rt
+        with self.lock:
+            try:
+                with rt.pool():
+                    app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+                    shows = rt.send(rt.cls("NSPredicate"), "predicateWithFormat:",
+                                    rt.string("URL.absoluteString BEGINSWITH '%s'" % page_url), argtypes=[_id])
+                    for scene in rt.items(rt.send(app, "connectedScenes")):
+                        if rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier")) != window:
+                            continue
+                        wv = self._browser(scene)
+                        return bool(wv) and rt.on_main(shows, "evaluateWithObject:", [(_id, wv)], ret=_bool)
+            except Exception as e:
+                log("bridge: could not tell what the window shows (%s)" % e)
+            return False
+
+    def reload(self):
+        """The page loaded again in its own web views (no new history entry):
+        iOS ended its web process while a-Shell was away (M16)."""
+        if not self.on:
+            return False
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    for v in self.views:
+                        self.rt.on_main(v.web_view, "reload", ret=_id)
+                log("bridge: the page was loaded again")
+                return True
+            except Exception as e:
+                log("bridge: could not load the page again (%s)" % e)
+                return False
+
+    def stop(self, to_terminal=False):
+        """Puts back all that was changed; with `to_terminal`, a-Shell's
+        terminal comes back in front (every window's, M19)."""
+        if self.rt is None:
+            return
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    self._undo()
+                    if to_terminal:
+                        center = self.rt.send(self.rt.cls("NSNotificationCenter"), "defaultCenter")
+                        self.rt.on_main(center, "postNotificationName:object:",
+                                        [(_id, self.rt.string("hideWebView")), (_id, None)])
+                        log("bridge: back to the terminal")
+            except Exception as e:
+                log("bridge: could not put everything back (%s)" % e)
+
+    def _undo(self):
+        errors = []
+        views, self.views = self.views, []
+        for view in views:
+            for step in (self._show_bar, self._edges_back, self._swipes_back):
+                try:
+                    step(view)
+                except Exception as e:
+                    errors.append(str(e))
+        if self.on and not errors:
+            log("bridge: a-Shell's swipes and bar put back")
+        self.on = False
+        if errors:
+            log("bridge: putting back: %s" % "; ".join(errors))
+
+    def _edges_back(self, view):
+        edges, view.edges = view.edges, []
+        for r in edges:
+            try:
+                self.rt.on_main(r, "setEnabled:", [(_bool, True)])
+            finally:
+                self.rt.send(r, "release", restype=None)
+
+    def _swipes_back(self, view):
+        wv, view.web_view = view.web_view, None
+        if wv:
+            try:
+                self.rt.on_main(wv, "setAllowsBackForwardNavigationGestures:", [(_bool, True)])
+            finally:
+                self.rt.send(wv, "release", restype=None)
+
+    # ------------------------------------------------------------ iPad windows
+    def ipad(self):
+        """Whether a-Shell opens each link in a window of its own (its
+        SceneDelegate asks UIDevice's model for "iPad"), not in the queue of
+        the window BariStore runs in."""
+        if self.rt is None:
+            return False
+        try:
+            with self.rt.pool():
+                device = self.rt.send(self.rt.cls("UIDevice"), "currentDevice")
+                return self.rt.text(self.rt.send(device, "model")).startswith("iPad")
+        except Exception as e:
+            log("bridge: could not tell the device's model (%s)" % e)
+            return False
+
+    def windows(self):
+        """The windows (their sessions' identifiers) whose browser shows the page."""
+        if self.rt is None or not self.page_url:
+            return []
+        rt = self.rt
+        with self.lock:
+            try:
+                with rt.pool():
+                    app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+                    shows = rt.send(rt.cls("NSPredicate"), "predicateWithFormat:",
+                                    rt.string("URL.absoluteString BEGINSWITH '%s'" % self.page_url), argtypes=[_id])
+                    out = []
+                    for scene in rt.items(rt.send(app, "connectedScenes")):
+                        wv = self._browser(scene)
+                        if wv and rt.on_main(shows, "evaluateWithObject:", [(_id, wv)], ret=_bool):
+                            out.append(rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier")))
+                    return out
+            except Exception as e:
+                log("bridge: could not list the windows (%s)" % e)
+                return []
+
+    def to_window(self, show, close):
+        """Brings the window whose session is `show` in front and closes the
+        one whose session is `close` (an iPad's link, S29); whether both were
+        found and asked for."""
+        if self.rt is None or not show or not close or show == close:
+            return False
+        rt = self.rt
+        try:
+            with rt.pool():
+                app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+                sessions = {}
+                for scene in rt.items(rt.send(app, "connectedScenes")):
+                    s = rt.send(scene, "session")
+                    sessions[rt.text(rt.send(s, "persistentIdentifier"))] = s
+                if show not in sessions or close not in sessions:
+                    raise Missing("the windows are not both there")
+                rt.on_main(app, "requestSceneSessionActivation:userActivity:options:errorHandler:",
+                           [(_id, sessions[show]), (_id, None), (_id, None), (_id, None)])
+                rt.on_main(app, "requestSceneSessionDestruction:options:errorHandler:",
+                           [(_id, sessions[close]), (_id, None), (_id, None)])
+            log("bridge: the link's window closed, BariStore's in front")
+            return True
+        except Exception as e:
+            log("bridge: the link's window stays (%s)" % e)
+            return False
+
+    # ------------------------------------------------------------ the log
+    def watch_links(self):
+        """Whether this process's own log can be read: a line written now is
+        looked for (NSLog, then OSLogStore). Once seen, `links` reads it."""
+        if self.rt is None:
+            return False
+        rt = self.rt
+        try:
+            with rt.pool():
+                store = rt.log_store()
+                if store is None:
+                    raise Missing("no log store")
+                self.log_store = store
+                mark = "BariStore reads its log %s" % os.urandom(6).hex()
+                since = time.time() - 2
+                rt.nslog(mark)
+                seen = [at for at, m in rt.log_lines(store, since, mark) if mark in m]
+                if not seen:
+                    raise Missing("the line written was not read back")
+            self.read_since = seen[0]       # what a-Shell writes from now on
+            log("bridge: a-Shell's log is read: links reach the running BariStore")
+            return True
+        except Exception as e:
+            if self.log_store:
+                rt.send(self.log_store, "release", restype=None)
+            self.log_store = None
+            log("bridge: a-Shell's log cannot be read (%s): a link waits until BariStore quits" % e)
+            return False
+
+    def links(self):
+        """a-Shell's lines about the links it opened since the last read
+        (SceneDelegate.swift:5677), each once: (when, line)."""
+        if self.log_store is None:
+            return []
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    found = [(at, m) for at, m in self.rt.log_lines(self.log_store, self.read_since,
+                                                                    "We received an URL in openURLContexts")
+                             if at > self.read_since]
+            except Exception as e:
+                log("bridge: the log could not be read (%s)" % e)
+                return []
+            if found:
+                self.read_since = max(at for at, _ in found)
+            return found

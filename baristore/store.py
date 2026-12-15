@@ -16,6 +16,8 @@ gives it."""
 import hashlib
 import json
 import os
+import collections
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -67,8 +69,11 @@ DEFAULT_SOURCES = [
 RETIRED = ["https://gorlev.github.io/stremio-altstore/stremio-ios.json"]
 
 
-def source(url, name, identifier="", also=()):
-    s = {"url": url, "name": name, "error": "", "identifier": identifier, "also": list(also)}
+def source(url, name, identifier="", also=(), off=False, n=0):
+    """A source as listed: `off` a disabled one (kept, not read, its apps not
+    shown), `n` the order it was added in (the catalog's: a drag changes
+    only the order shown)."""
+    s = {"url": url, "name": name, "error": "", "identifier": identifier, "also": list(also), "off": off, "n": n}
     if address(url) == address(OWN):
         s["own"] = True
     return s
@@ -104,40 +109,97 @@ def listed_as(listed, url):
     return next((s for s in listed if a == address(s["url"]) or any(a == address(u) for u in s["also"])), None)
 
 
+# The list is changed in one place (`change`, under this lock), and a refresh
+# writes into the list as it is when it ends: before, a refresh saved the
+# list it read at its start, so a source added meanwhile went and one removed
+# came back (M1).
+_lock = threading.RLock()
+_errors = {}        # why each source could not be read at its last try (not saved: owner, 1.1.0)
+_offline = [False]  # every source's address could not be found at the last refresh (offline)
+_gen = [0]          # the list's changes, counted: what was built from an older list is not shown over a newer
+
+# A catalog as built: from the list as it was at its `gen`.
+Built = collections.namedtuple("Built", "catalog news listed gen")
+
+
 def sources():
-    """The user's sources. A default source added in a later version joins
-    an existing list once (`defaults-seen` records which were offered), so
-    one the user removed stays removed (BariStore's too); one the list has
-    under another address does not join. A retired default leaves a list it
-    joined, once."""
-    try:
-        with open(state.path("sources.json"), "rb") as f:
-            raw = json.load(f)
-        listed = [source(s["url"], _text(s, "name") or s["url"], _text(s, "identifier"),
-                          [u for u in _list(s, "also") if isinstance(u, str)])
-                  for s in raw if isinstance(s, dict) and isinstance(s.get("url"), str)]
-    except (OSError, ValueError, TypeError):
-        return [source(u, n) for u, n in DEFAULT_SOURCES]
-    seen = state.read_text("defaults-seen").splitlines()
-    new = [(u, n) for u, n in DEFAULT_SOURCES if u not in seen]
-    retired = [address(u) for u in RETIRED if u in seen]
-    if new or retired:
-        listed = [s for s in listed if address(s["url"]) not in retired]
-        for u, n in new:
-            if listed_as(listed, u) is None:
-                listed.append(source(u, n))
-        save_sources(listed)
-    return listed
+    """The user's sources, in the order shown. A default source added in a
+    later version joins an existing list once (`defaults-seen` records which
+    were offered), so one the user removed stays removed (BariStore's too);
+    one the list has under another address does not join. A retired default
+    leaves a list it joined, once. What it cannot read it leaves out (M11)."""
+    with _lock:
+        raw = state.read_json(state.path("sources.json"))
+        if not isinstance(raw, list):
+            return [dict(source(u, nm, n=k), error=_errors.get(u, "")) for k, (u, nm) in enumerate(DEFAULT_SOURCES)]
+        listed, have = [], set()
+        # A list from before 1.5.0 had BariStore's source shown first wherever it was.
+        old = not any(isinstance(d, dict) and "n" in d for d in raw)
+        if old:
+            raw = sorted(raw, key=lambda d: not (isinstance(d, dict) and address(str(d.get("url"))) == address(OWN)))
+        for k, d in enumerate(raw):
+            if not (isinstance(d, dict) and isinstance(d.get("url"), str)
+                    and d["url"].startswith(("https://", "http://"))) or address(d["url"]) in have:
+                continue
+            n = d.get("n")
+            s = source(d["url"], _text(d, "name") or default_name(d["url"]) or _host(d["url"]),
+                       _text(d, "identifier"), [u for u in _list(d, "also") if isinstance(u, str)],
+                       d.get("off") is True, n if isinstance(n, int) and not isinstance(n, bool) else k)
+            listed.append(s)
+            have.update(address(u) for u in [s["url"]] + s["also"])
+        seen = state.read_text("defaults-seen").splitlines()
+        new = [(u, nm) for u, nm in DEFAULT_SOURCES if u not in seen]
+        retired = [address(u) for u in RETIRED if u in seen]
+        if new or retired:
+            listed = [x for x in listed if address(x["url"]) not in retired]
+            for u, nm in new:
+                if listed_as(listed, u) is None:
+                    put(listed, source(u, nm, n=_next_n(listed)))
+            save_sources(listed)
+        for x in listed:
+            x["error"] = _errors.get(x["url"], "")
+        return listed
+
+
+def _host(url):
+    return url.split("://", 1)[-1].split("/", 1)[0]
+
+
+def _next_n(listed):
+    return max([x["n"] for x in listed] + [-1]) + 1
+
+
+def put(listed, s):
+    """`s` joins `listed`: at its end, BariStore's own at its top (1.4.3)."""
+    if s.get("own"):
+        listed.insert(0, s)
+    else:
+        listed.append(s)
 
 
 def listed():
-    """The sources as the page lists them: BariStore's first."""
-    every = sources()
-    return [s for s in every if s.get("own")] + [s for s in every if not s.get("own")]
+    return sources()
+
+
+def change(fn):
+    """`fn(list)` changes the user's list in place, the one way it changes;
+    its answer."""
+    with _lock:
+        listed = sources()
+        out = fn(listed)
+        save_sources(listed)
+        _gen[0] += 1
+        return out
+
+
+def current():
+    """The list as it is now, with its errors, and its `gen`."""
+    with _lock:
+        return with_errors(sources()), _gen[0]
 
 
 def suggested(listed):
-    """Default sources the user's list does not have."""
+    """Default sources the user's list does not have (on or off)."""
     return [source(u, n) for u, n in DEFAULT_SOURCES if listed_as(listed, u) is None]
 
 
@@ -146,21 +208,21 @@ def default_name(url):
 
 
 def save_sources(listed):
-    """The user's sources. Errors are not kept: an
-    error saved by an earlier run showed as soon as the page opened, before
-    the new fetch had even started (owner, 1.1.0)."""
+    """The user's sources. Errors are not kept: an error saved by an earlier
+    run showed as soon as the page opened, before the new fetch had even
+    started (owner, 1.1.0)."""
     def saved(s):
-        d = {"url": s["url"], "name": s["name"]}
-        d.update({k: s[k] for k in ("identifier", "also") if s.get(k)})
+        d = {"url": s["url"], "name": s["name"], "n": s["n"]}
+        d.update({k: s[k] for k in ("identifier", "also", "off") if s.get(k)})
         return d
 
-    try:
-        state.write_private(state.path("sources.json"),
-                            json.dumps([saved(s) for s in listed], indent=2))
-        # A list saved by the user has seen every current default.
-        state.write_private(state.path("defaults-seen"), "\n".join(u for u, _ in DEFAULT_SOURCES))
-    except OSError:
-        pass
+    with _lock:
+        try:
+            state.write_private(state.path("sources.json"), json.dumps([saved(s) for s in listed], indent=2))
+            # A list saved by the user has seen every current default.
+            state.write_private(state.path("defaults-seen"), "\n".join(u for u, _ in DEFAULT_SOURCES))
+        except OSError:
+            pass
 
 
 _client = None
@@ -236,6 +298,51 @@ def screenshots(a):
     if not out:
         out = urls(a.get("screenshotURLs"))
     return [u for u in out if u.startswith(("https://", "http://"))][:6]
+
+
+def _numbers(version):
+    n = [int(x) for x in re.findall(r"\d+", version or "")]
+    while n and n[-1] == 0:
+        n.pop()                 # 1.2 is 1.2.0
+    return n if re.search(r"\d", version or "") else None
+
+
+def same_version(ipa_version, ipa_build, listed):
+    """Whether an IPA (its CFBundleShortVersionString and CFBundleVersion)
+    is the version a source listed as `listed`: the same text or numbers
+    ("v1.2" is 1.2.0), or those of both ("1.2 (45)"). For an app signed
+    before BariStore kept the IPA's own (1.4.4)."""
+    if ipa_version == listed:
+        return True
+    a, b = _numbers(listed), _numbers(ipa_version)
+    return a is not None and b is not None and (a == b or a == _numbers("%s.%s" % (ipa_version, ipa_build)))
+
+
+def _when(date):
+    """A source's date ("2026-12-01", "2026-12-01T10:00:00Z") as wall time, or None."""
+    import datetime
+    try:
+        d = datetime.datetime.fromisoformat(str(date).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=datetime.timezone.utc)
+    return d.timestamp()
+
+
+def newer(offered, installed_version, installed_date=""):
+    """Whether a source's version (`offered`: its version and date) is newer
+    than an installed app's: by their numbers ("1.10" after "1.9"), else, as
+    they cannot tell (no numbers, the same ones), by their dates as the
+    sources gave them (M4, the owner's S16). An older version, or one that
+    cannot be told newer, is no update."""
+    a, b = _numbers(offered.get("version")), _numbers(installed_version)
+    if offered.get("version") == installed_version:
+        return False
+    if a is not None and b is not None and a != b:
+        return a > b
+    when, then = _when(offered.get("date", "")), _when(installed_date)
+    return bool(when and then) and when > then
 
 
 def parse_source(doc, source):
@@ -338,77 +445,135 @@ def parse_news(doc, name, url):
 
 
 def cached_news():
+    n = state.read_json(state.path("news.json"), keep=False)
+    return [x for x in n if isinstance(x, dict) and "title" in x] if isinstance(n, list) else []
+
+
+def cached_catalog():
+    c = state.read_json(state.path("catalog.json"), keep=False)
+    return [a for a in c if isinstance(a, dict) and "key" in a] if isinstance(c, list) else []
+
+
+class SourceError(Exception):
+    """Why a source could not be read, in a sentence the page translates (E14)."""
+
+
+NOT_FOUND = "Its address could not be found."
+
+
+def offline():
+    """No source's address could be found at the last refresh: a-Shell
+    cannot reach the internet (issue 60: one warning, not one a source)."""
+    return _offline[0]
+
+
+def why(e):
+    """A sentence for what went wrong reaching a source; the log keeps the cause."""
+    text = str(e)
+    if text.startswith("DNS lookup failed"):
+        return NOT_FOUND
+    if getattr(e, "timeout", False) or "did not answer in time" in text or "timed out" in text:
+        return "It did not answer in time."
+    if text.startswith(("TLS", "the answer broke off")) and "TLS" in text:
+        return "Its secure connection failed."
+    if "not JSON" in text:
+        return "It is not an AltSource."
+    return "It could not be reached."
+
+
+def read_source(url, c=None):
+    """Fetches and reads one source: {"name", "identifier", "apps", "news"},
+    or SourceError. One that does not answer, or is no AltSource, is no
+    source (M2, E9). Named as it names itself."""
     try:
-        with open(state.path("news.json"), "rb") as f:
-            n = json.load(f)
-        return [x for x in n if isinstance(x, dict) and "title" in x] if isinstance(n, list) else []
-    except (OSError, ValueError):
-        return []
+        r = get(c or client(), url, "application/json")
+        if not r.ok:
+            r.read()
+            raise SourceError("It answered HTTP %d." % r.status)
+        doc = r.json()
+    except http.HttpError as e:
+        log("store: %s: %s" % (url, e))
+        raise SourceError(why(e))
+    if not isinstance(doc, dict) or not isinstance(doc.get("apps"), list):
+        log("store: %s: not an AltSource" % url)
+        raise SourceError("It is not an AltSource.")
+    s = source(url, _text(doc, "name") or default_name(url) or _host(url))
+    name, apps = parse_source(doc, s)
+    return {"url": url, "name": name, "identifier": _text(doc, "identifier"), "apps": apps,
+            "news": parse_news(doc, name, url), "at": time.time()}
 
 
-def refresh():
-    """Fetches every source, BariStore's first (concurrently); falls back to
-    the cached catalog (and news) for sources that do not answer. (catalog,
-    sources); the news of every source is kept beside the catalog
-    (cached_news)."""
-    c = client()
-    everyone = listed()
+def _kept_path(url):
+    return os.path.join(state.path("sources"), hashlib.sha256(address(url).encode()).hexdigest()[:24] + ".json")
 
-    def fetch(s):
-        try:
-            r = get(c, s["url"], "application/json")
-            if not r.ok:
-                r.read()
-                return "the source answered HTTP %d" % r.status
-            doc = r.json()
-            return doc if isinstance(doc, dict) else "not an AltSource"
-        except http.HttpError as e:
-            if "not JSON" in str(e):
-                return "not an AltSource: %s" % e
-            return "could not reach the source (%s)" % e
 
-    with ThreadPoolExecutor(8) as pool:
-        results = list(pool.map(fetch, everyone))
-    cached, old_news = cached_catalog(), cached_news()
-    news, merged, kept = [], {}, []
-    for s, doc in zip(everyone, results):
-        if isinstance(doc, dict):
-            s["name"], apps = parse_source(doc, s)
-            s["identifier"], s["error"] = _text(doc, "identifier"), ""
-            found = parse_news(doc, s["name"], s["url"])
-        else:
-            log("store: %s: %s" % (s["url"], doc))
-            s["error"] = doc
-            # Its own versions only, in copies: another source's cached ones
-            # would keep that source's newer ones out, and two sources that
-            # did not answer can share an app. BariStore's are 1.4.2's picks
-            # too, until its source has answered once ("stable" theirs).
-            mine = is_own if s.get("own") else (lambda u, s=s: u == s["url"])
+def kept(url):
+    """What a source gave when it was last read, or None (read from its file
+    each time: hundreds of sources are not kept in memory twice)."""
+    d = state.read_json(_kept_path(url), keep=False)
+    return d if isinstance(d, dict) and isinstance(d.get("apps"), list) and isinstance(d.get("news"), list) else None
 
-            def kept_version(v, s=s):
-                return dict(v, source_url=s["url"], channel="" if v.get("channel") == "stable" else v.get("channel", ""))
-            apps = [dict(a, versions=[kept_version(v) for v in a["versions"] if mine(v.get("source_url", ""))])
-                    for a in cached if any(mine(v.get("source_url", "")) for v in a.get("versions", []))]
-            found = [n for n in old_news if n.get("source_url") == s["url"]]
-        # One identifier is one source (AltStore adds a source once by it): a
-        # second address of it is kept as the first's (`also`), not listed.
-        same = next((k for k in kept if s["identifier"] and k["identifier"] == s["identifier"]), None)
-        if same is not None:
-            log("store: %s is %s (%s): left out" % (s["url"], same["url"], s["identifier"]))
-            same["also"] += [s["url"]] + s["also"]
-            continue
-        kept.append(s)
-        news += found
-        for app in apps:
+
+def keep(read):
+    try:
+        state.write_private(_kept_path(read["url"]), json.dumps(read))
+    except OSError as e:
+        log("store: could not keep %s: %s" % (read["url"], e))
+
+
+def forget(url):
+    try:
+        os.remove(_kept_path(url))
+    except OSError:
+        pass
+
+
+def _from_old_catalog(s, cached):
+    """A source 1.4.4 read, which does not answer at the first refresh after
+    the update: its own versions in 1.4.4's catalog, in copies (another
+    source's would keep that source's newer ones out). BariStore's are 1.4.2's
+    picks too, until its source has answered once ("stable" theirs)."""
+    mine = is_own if s.get("own") else (lambda u: address(u) == address(s["url"]))
+
+    def kept_version(v):
+        return dict(v, source_url=s["url"], channel="" if v.get("channel") == "stable" else v.get("channel", ""))
+    apps = [dict(a, versions=[kept_version(v) for v in a["versions"] if mine(v.get("source_url", ""))])
+            for a in cached if any(mine(v.get("source_url", "")) for v in a.get("versions", []))]
+    news = [n for n in cached_news() if n.get("source_url") == s["url"]]
+    return {"url": s["url"], "name": s["name"], "identifier": s["identifier"], "apps": apps, "news": news, "at": 0}
+
+
+def build(listed=None):
+    """The catalog and the news of the sources that are on, from what each
+    gave when last read, in the order they were added (a drag changes only
+    the order shown); an app two sources have keeps the first's details and
+    both's versions. Written for the next start. A Built of the list as it
+    is now (`listed`: as the caller has it, else read)."""
+    with _lock:
+        listed = with_errors(listed if listed is not None else sources())
+        catalog, news = _build(listed)
+        return Built(catalog, news, listed, _gen[0])
+
+
+def _build(listed):
+    news, merged, old = [], {}, None
+    for s in sorted((x for x in listed if not x["off"]), key=lambda x: (not x.get("own"), x["n"])):
+        read = kept(s["url"])
+        if read is None:
+            # Not read yet since the update (or its file could not be written): what the catalog has of it.
+            old = cached_catalog() if old is None else old
+            read = _from_old_catalog(s, old)
+        news += read["news"]
+        for app in read["apps"]:
             existing = merged.get(app["key"])
             if existing is None:
-                merged[app["key"]] = app
+                merged[app["key"]] = json.loads(json.dumps(app))
                 continue
             for v in app["versions"]:
                 if not any(x["source_url"] == v["source_url"] and x["channel"] == v["channel"]
                            for x in existing["versions"]):
-                    # The name this source gives it, when it is another
-                    # (Nuvio Enhanced has Nuvio's bundle identifier).
+                    # The name this source gives it, when it is another (Nuvio Enhanced has Nuvio's identifier).
+                    v = dict(v)
                     name = v.pop("app_name", None) or app["name"]
                     if name and name != existing["name"]:
                         v["app_name"] = name
@@ -423,17 +588,140 @@ def refresh():
             state.write_private(state.path(name), json.dumps(value))
         except OSError:
             pass
-    save_sources(kept)
-    return catalog, kept
+    return catalog, news
 
 
-def cached_catalog():
-    try:
-        with open(state.path("catalog.json"), "rb") as f:
-            c = json.load(f)
-        return [a for a in c if isinstance(a, dict) and "key" in a] if isinstance(c, list) else []
-    except (OSError, ValueError):
-        return []
+def refresh(on_progress=None):
+    """Reads every source that is on again (eight at a time); one that does
+    not answer keeps what it gave last. Its name and identifier go into the
+    list as the list is when it ends (M1); one identifier is one source
+    (AltStore adds a source once by it: a second address of it is kept as
+    the first's, `also`). A Built."""
+    c = client()
+    wanted = [s for s in sources() if not s["off"]]
+    done = [0]
+
+    def fetch(s):
+        try:
+            return read_source(s["url"], c)
+        except SourceError as e:
+            return str(e)
+        finally:
+            done[0] += 1
+            if on_progress:
+                on_progress(done[0], len(wanted))
+
+    with ThreadPoolExecutor(8) as pool:
+        results = dict(zip([s["url"] for s in wanted], pool.map(fetch, wanted)))
+    _offline[0] = bool(results) and all(r == NOT_FOUND for r in results.values())
+    old = None
+    for s in wanted:
+        r = results[s["url"]]
+        if isinstance(r, dict):
+            keep(r)
+            _errors.pop(s["url"], None)
+        else:
+            _errors[s["url"]] = r
+            if kept(s["url"]) is None:
+                old = cached_catalog() if old is None else old
+                keep(_from_old_catalog(s, old))
+
+    def named(listed):
+        firsts = {}
+        for s in sorted(listed, key=lambda x: x["n"]):
+            r = results.get(s["url"])
+            if not isinstance(r, dict):
+                continue
+            s["name"], s["identifier"] = r["name"], r["identifier"]
+            first = firsts.setdefault(s["identifier"], s) if s["identifier"] else s
+            if first is not s:
+                log("store: %s is %s (%s): left out" % (s["url"], first["url"], s["identifier"]))
+                first["also"] = list(dict.fromkeys(first["also"] + [s["url"]] + s["also"]))
+                s["gone"] = True
+        listed[:] = [s for s in listed if not s.pop("gone", False)]
+        return listed
+
+    with _lock:
+        listed = change(named)
+        # What sources no longer listed gave goes (removed meanwhile, or found to be another's).
+        every = {os.path.basename(_kept_path(s["url"])) for s in listed}
+        try:
+            for name in os.listdir(state.path("sources")):
+                if name not in every:
+                    os.remove(os.path.join(state.path("sources"), name))
+        except OSError:
+            pass
+        return build(listed)
+
+
+def add(url, c=None, read=None):
+    """Adds the source at `url` once it was read (M2, E9; `read`: read just
+    now, by a link's question): its list entry, or SourceError (a source the
+    list has already under any of its addresses, or its identifier, is said
+    so)."""
+    url = url.strip()
+    if not url.startswith("https://") or any(ch.isspace() for ch in url):
+        raise SourceError("The address must start with https://")
+    have = listed_as(sources(), url)
+    if have is not None:
+        raise SourceError("You have this source already: %s." % have["name"])
+    read = read or read_source(url, c)
+
+    def join(listed):
+        same = listed_as(listed, url) or next((x for x in listed if read["identifier"]
+                                               and x["identifier"] == read["identifier"]), None)
+        if same is not None:
+            raise SourceError("You have this source already: %s." % same["name"])
+        s = source(url, read["name"], read["identifier"], n=_next_n(listed))
+        put(listed, s)
+        return s
+
+    with _lock:
+        s = change(join)
+        keep(read)
+        _errors.pop(url, None)
+    return s
+
+
+def remove(url):
+    def drop(listed):
+        listed[:] = [s for s in listed if s["url"] != url]
+    with _lock:
+        change(drop)
+        forget(url)
+        _errors.pop(url, None)
+
+
+def set_off(url, off, read=None):
+    """A source turned off (kept, not read, its apps not shown) or on (`read`:
+    what it gave just now, kept with the change)."""
+    def turn(listed):
+        for s in listed:
+            if s["url"] == url:
+                s["off"] = off
+                return s
+        raise SourceError("This source is no longer in your list.")
+    with _lock:
+        s = change(turn)
+        if read is not None:
+            keep(read)
+            _errors.pop(url, None)
+        return s
+
+
+def order(urls):
+    """The order the list is shown in (a drag): the sources named, then any
+    other as it was."""
+    def put(listed):
+        at = {u: k for k, u in enumerate(urls)}
+        listed.sort(key=lambda s: at.get(s["url"], len(at)))
+    change(put)
+
+
+def with_errors(listed):
+    for s in listed:
+        s["error"] = _errors.get(s["url"], "")
+    return listed
 
 
 def cache_path(v):
@@ -574,10 +862,11 @@ def download(v, progress):
     try:
         r = client().get(v["url"], timeout=1800)
     except http.HttpError as e:
-        raise RuntimeError("download failed: %s" % e) from e
+        log("store: %s: %s" % (v["url"], e))
+        raise RuntimeError("The IPA could not be downloaded. %s" % why(e)) from e
     if not r.ok:
         r.read()
-        raise RuntimeError("download failed: HTTP %d" % r.status)
+        raise RuntimeError("The IPA could not be downloaded. It answered HTTP %d." % r.status)
     length = r.content_length()
     total = length or v["size"]
     partial = path[:-len(".ipa")] + ".part"
@@ -588,7 +877,9 @@ def download(v, progress):
                 try:
                     piece = r.chunk()
                 except http.HttpError as e:
-                    raise RuntimeError("download broke: %s" % e) from e
+                    log("store: %s: %s" % (v["url"], e))
+                    raise RuntimeError("The download broke off (%d of %d MB)." % (
+                        done // 1000000, max(total or 0, done) // 1000000)) from e
                 if not piece:
                     break
                 h.update(piece)
@@ -596,11 +887,12 @@ def download(v, progress):
                 done += len(piece)
                 progress(done, total)
         if length is not None and done != length:
-            raise RuntimeError("download incomplete (%d of %d bytes)" % (done, length))
+            log("store: %s: %d of %d bytes" % (v["url"], done, length))
+            raise RuntimeError("The download broke off (%d of %d MB)." % (done // 1000000, length // 1000000))
         if v["sha256"] and h.hexdigest() != v["sha256"].lower():
-            raise RuntimeError("the download does not match its published SHA-256")
+            raise RuntimeError("The download does not match its published SHA-256.")
         if not whole_zip(partial):
-            raise RuntimeError("the download is not a whole IPA")
+            raise RuntimeError("The download is not a whole IPA.")
         if v["size"] and done != v["size"]:
             log("store: %s is %d bytes; its source says %d" % (v["url"], done, v["size"]))
     except BaseException:

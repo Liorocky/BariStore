@@ -45,16 +45,18 @@ def published():
         r = store.client().get(VERSION_URL, headers={"Cache-Control": "no-cache"})
         text = r.text()
     except http.HttpError as e:
-        raise RuntimeError("the newest build cannot be asked for: %s" % e) from e
+        log("update: %s: %s" % (VERSION_URL, e))
+        raise RuntimeError("GitHub could not be reached. %s" % store.why(e)) from e
     version = version_in(text) if r.ok else None
     if not version or key(version) is None:
-        raise RuntimeError("the branch has no BariStore build (HTTP %d)" % r.status)
+        raise RuntimeError("GitHub has no BariStore build on this branch. It answered HTTP %d." % r.status)
     return version
 
 
 def newer_available():
-    """Whether the branch holds a newer build than this one."""
-    return key(published()) > key(VERSION)
+    """The newer build the branch holds (its version), else None."""
+    version = published()
+    return version if key(version) > key(VERSION) else None
 
 
 def download_and_replace(step):
@@ -75,10 +77,11 @@ def download_and_replace(step):
         r = store.client().get(TARBALL_URL, timeout=300)
         if not r.ok:
             r.read()
-            raise RuntimeError("download failed: HTTP %d" % r.status)
+            raise RuntimeError("BariStore could not be downloaded. It answered HTTP %d." % r.status)
         data = r.read()
     except http.HttpError as e:
-        raise RuntimeError("download failed: %s" % e) from e
+        log("update: %s: %s" % (TARBALL_URL, e))
+        raise RuntimeError("BariStore could not be downloaded. %s" % store.why(e)) from e
     log("update: %s downloaded (%d KB)" % (version, len(data) // 1000))
     step("Checking the new build")
     new = app_dir() + ".new"
@@ -106,7 +109,8 @@ def download_and_replace(step):
         log("update: %s checked" % version)
     except (RuntimeError, OSError, ValueError, SyntaxError, tarfile.TarError) as e:
         state.remove_tree(new)
-        raise RuntimeError("the new build is not usable (%s); nothing was changed" % e) from e
+        log("update: the new build is not usable: %s" % e)
+        raise RuntimeError("The new build cannot be used, so nothing was changed.") from e
     old = app_dir() + ".old"
     state.remove_tree(old)
     os.rename(app_dir(), old)

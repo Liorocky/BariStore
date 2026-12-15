@@ -237,6 +237,134 @@ class Enterprise(unittest.TestCase):
                          ["com.a.ENTTEAM123", "com.b.ENTTEAM123", "com.c.ENTTEAM123"])
 
 
+class Certificates(unittest.TestCase):
+    """1.5.0: Keep the original identifier (issue 57), extension profiles (feature 12), a certificate's files
+    looked at before the password (E10)."""
+
+    @classmethod
+    def setUpClass(cls):
+        ident, _, _ = helpers.identity()
+        cls.cert, cls.key = ident.leaf, ident.key
+        cls.p12 = p12.pkcs12(cls.cert, cls.key, "secret", "Test")
+
+    def tearDown(self):
+        enterprise.forget()
+
+    def sign(self, ent, opts, previous=None):
+        info = lambda id_, exe: plistlib.dumps({"CFBundleIdentifier": id_, "CFBundleExecutable": exe})
+        src = os.path.join(helpers.scratch("keep"), "a.ipa")
+        helpers.make_ipa(src, [("Payload/A.app/Info.plist", info("com.a", "A"), 0o644),
+                               ("Payload/A.app/A", helpers.macho(0x8000), 0o755),
+                               ("Payload/A.app/PlugIns/W.appex/Info.plist", info("com.a.widget", "W"), 0o644),
+                               ("Payload/A.app/PlugIns/W.appex/W", helpers.macho(0x8000), 0o755)])
+        return enterprise.prepare_and_sign(ent, src, opts, previous, lambda s: None, lambda s, p: None)
+
+    def test_the_original_identifier_kept(self):
+        ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
+        keep = install.Options(keep_id=True)
+        prepared = self.sign(ent, keep)
+        self.assertEqual((prepared.main_id, prepared.ids["Payload/A.app/PlugIns/W.appex"]), ("com.a", "com.a.widget"))
+        with zipfile.ZipFile(prepared.path) as z:
+            self.assertIn(b"ENTTEAM123.com.a", helpers.blob_at(z.read("Payload/A.app/A"), 5))
+        # An app installed before under BariStore's identifier keeps it; off, BariStore's.
+        self.assertEqual(self.sign(ent, keep, ("com.a.ENTTEAM123", {"Payload/A.app": "com.a.ENTTEAM123"})).main_id,
+                         "com.a.ENTTEAM123")
+        self.assertEqual(self.sign(ent, install.Options()).main_id, "com.a.ENTTEAM123")
+        self.assertTrue(install.Options.of(keep.json()).keep_id)
+        self.assertFalse(install.Options.of({}).keep_id)
+        # A profile for a prefix the app is not under: BariStore's identifier under the prefix.
+        enterprise.forget()
+        ent = enterprise.save(self.p12, "secret", profile(self.cert, Entitlements={
+            "application-identifier": "ENTTEAM123.com.example.*"}), UDID)
+        self.assertEqual(self.sign(ent, keep).main_id, "com.example.com.a.ENTTEAM123")
+
+    def test_its_app_store_copy_on_the_device(self):
+        real = services.install, services.installed_apps
+        self.addCleanup(lambda: (setattr(services, "install", real[0]), setattr(services, "installed_apps", real[1]),
+                                 install.save_installed([])))
+        installed = []
+        services.install = lambda session, path, status: installed.append(bundle.peek(path).id)
+        services.installed_apps = lambda session: [{"CFBundleIdentifier": "com.a", "CFBundleName": "A"}]
+        store = app_mod.App()
+        store.device = lambda wait=True: None
+        ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
+        j = app_mod.Job(None, None, None, UDID, "device", ent)
+        j.team = type("Team", (), {"id": ent.team, "name": ent.team_name})()
+        store.task_request = {"action": "install", "key": "com.a", "keep_id": True}
+        entry = install.Installed(original_id="com.a", name="A", version="1.0", ipa_path="x")
+        with self.assertRaises(app_mod.TaskError) as e:
+            store.sign_and_install(j, app_ipa("com.a", "A"), install.Options(keep_id=True), install.Reuse(), entry)
+        self.assertEqual(str(e.exception), "A from the App Store is on this device: iOS does not let another copy take "
+                                           "its place.")
+        self.assertEqual(installed, [])                 # nothing signed or sent
+        self.assertEqual(store.snapshot()["task"]["next"], {"action": "install", "key": "com.a", "keep_id": False,
+                                                            "label": "Install beside it"})
+        # Beside it: BariStore's identifier.
+        store.sign_and_install(j, app_ipa("com.a", "A"), install.Options(), install.Reuse(), entry)
+        self.assertEqual(installed, ["com.a.ENTTEAM123"])
+
+    def test_extension_profiles(self):
+        ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
+        soon = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=12)     # before the certificate
+
+        def ext(app_id, **change):
+            return profile(self.cert, Name="Ext " + app_id, ExpirationDate=soon, Entitlements={
+                "application-identifier": "ENTTEAM123." + app_id, "com.apple.security.application-groups": ["group.x"],
+                "com.apple.developer.team-identifier": "ENTTEAM123"}, **change)
+
+        other, _, _ = helpers.identity()
+        for data, words in ((ext("com.a.widget", TeamIdentifier=["OTHER12345"]), "another team"),
+                            (profile(other.leaf), "not made for this certificate"),
+                            (ext("com.a.widget", ProvisionsAllDevices=False, ProvisionedDevices=["x"]), "this device"),
+                            (b"\x89PNG", "not a provisioning profile")):
+            with self.assertRaises(enterprise.EnterpriseError) as e:
+                enterprise.add_extension_profile(ent.serial, data, UDID)
+            self.assertIn(words, str(e.exception))
+        enterprise.add_extension_profile(ent.serial, ext("com.a.*"), UDID)
+        enterprise.add_extension_profile(ent.serial, ext("com.a.widget"), UDID)
+        enterprise.add_extension_profile(ent.serial, ext("com.a.widget"), UDID)        # in place of the same
+        again = enterprise.load(ent.serial)
+        self.assertEqual([p.app_id for p in again.extensions], ["com.a.widget", "com.a.*"])
+        self.assertEqual(again.for_extension("com.a.widget").app_id, "com.a.widget")
+        self.assertEqual(again.for_extension("com.a.other").app_id, "com.a.*")
+        self.assertIsNone(again.for_extension("org.b.widget"))
+        listed = again.json()
+        self.assertEqual(listed["expires"], int(soon.timestamp()))          # the first to end
+        self.assertEqual([x["app_id"] for x in listed["extensions"]], ["com.a.widget", "com.a.*"])
+        # Kept: the extension signed with its own (its entitlements, its profile), the app with the certificate's.
+        prepared = self.sign(again, install.Options(keep_id=True))
+        self.assertEqual(prepared.expires, int(soon.timestamp()))
+        with zipfile.ZipFile(prepared.path) as z:
+            w = helpers.blob_at(z.read("Payload/A.app/PlugIns/W.appex/W"), 5)
+            a = helpers.blob_at(z.read("Payload/A.app/A"), 5)
+            self.assertIn(b"group.x", w)
+            self.assertNotIn(b"group.x", a)
+            self.assertIn(b"Ext com.a.widget", z.read("Payload/A.app/PlugIns/W.appex/embedded.mobileprovision"))
+            self.assertNotIn(b"Ext ", z.read("Payload/A.app/embedded.mobileprovision"))
+        # BariStore's identifiers (com.a.ENTTEAM123.widget): the wildcard's, not com.a.widget's.
+        prepared = self.sign(again, install.Options())
+        with zipfile.ZipFile(prepared.path) as z:
+            self.assertIn(b"Ext com.a.*", z.read("Payload/A.app/PlugIns/W.appex/embedded.mobileprovision"))
+        enterprise.remove_extension_profile(ent.serial, "com.a.widget")
+        self.assertEqual([p.app_id for p in enterprise.load(ent.serial).extensions], ["com.a.*"])
+
+    def test_files_looked_at_before_the_password(self):
+        enterprise.checked_file("p12", self.p12)
+        enterprise.checked_file("profile", profile(self.cert))
+        with open(os.path.join(helpers.ROOT, "baristore", "icon.png"), "rb") as f:
+            png = f.read()
+        for kind, data, words in (("p12", png, "not a .p12"), ("p12", b"", "not a .p12"),
+                                  ("profile", png, "not a provisioning profile"),
+                                  ("profile", b"\x30\x80" + plistlib.dumps({"Name": "x"}), "not a provisioning profile")):
+            with self.assertRaises(enterprise.EnterpriseError) as e:
+                enterprise.checked_file(kind, data)
+            self.assertIn(words, str(e.exception))
+        # Saving says so before it tries the password.
+        with self.assertRaises(enterprise.EnterpriseError) as e:
+            enterprise.save(png, "wrong", profile(self.cert), UDID)
+        self.assertEqual(str(e.exception), "The certificate's file is not a .p12.")
+
+
 def app_ipa(id_, name):
     src = os.path.join(helpers.scratch("ent-" + name), name + ".ipa")
     info = plistlib.dumps({"CFBundleIdentifier": id_, "CFBundleExecutable": name, "CFBundleName": name,

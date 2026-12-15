@@ -31,6 +31,23 @@ def reach(url):
         return "failed: %s" % e
 
 
+def dns(name="github.com"):
+    """Whether names are found now (issue 60): a-Shell's own lookup, in 5 s."""
+    import socket
+    import threading
+    got = []
+
+    def look():
+        try:
+            got.append("works (%s: %d addresses)" % (name, len({a[4][0] for a in socket.getaddrinfo(name, 443)})))
+        except OSError as e:
+            got.append("FAILS (%s: %s)" % (name, e))
+    t = threading.Thread(target=look, daemon=True, name="dns")
+    t.start()
+    t.join(5)
+    return got[0] if got else "no answer in 5 s (%s)" % name
+
+
 def _versions():
     out = []
     for name in ("cryptography", "PIL"):
@@ -56,6 +73,9 @@ def report(app, checks):
     add("Wi-Fi", "%s on %s" % (wifi.get("addr"), wifi.get("iface")) if wifi else "not joined")
     vpn = info.get("vpn")
     add("VPN", "%s on %s" % (vpn["addr"], vpn["iface"]) if vpn else "no tunnel seen")
+    for k, v in netinfo.summary():
+        add(k, v)
+    add("DNS", dns())
     why = session.route()
     add("connection", "Wi-Fi and the loopback VPN" if why is None else why)
     add("device port", "%s" % (session._saved_port() or "%d (none saved)" % session.PAIRING_PORT))

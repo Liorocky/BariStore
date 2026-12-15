@@ -276,6 +276,16 @@ def _data_content(info):
     raise P12Error(NOT_P12)
 
 
+def is_p12(data):
+    """Whether `data` is shaped as a .p12 (version 3, its contents, before any
+    password): a picture or a page given for one is refused at once (E10)."""
+    try:
+        pfx = _parts(_first(data))
+        return len(pfx) >= 2 and pfx[0].raw == der.integer(3) and bool(_data_content(_parts(pfx[1])))
+    except (ValueError, IndexError, P12Error):
+        return False
+
+
 def open_p12(p12, password):
     """(certificate DER, RSA key) a .p12 holds."""
     try:

@@ -675,8 +675,8 @@ class Finding(unittest.TestCase):
 
     def test_knock_wants_the_device_answer(self):
         device, echo = handshake_server(DEVICE_REPLY), handshake_server(None)
-        self.addCleanup(device.close)
-        self.addCleanup(echo.close)
+        self.addCleanup(helpers.stop, device)
+        self.addCleanup(helpers.stop, echo)
         self.assertEqual(session.knock("127.0.0.1", device.getsockname()[1], 3), session.ANSWERED)
         self.assertEqual(session.knock("127.0.0.1", echo.getsockname()[1], 3), session.CLOSED)
         closed = socket.create_server(("127.0.0.1", 0))
@@ -688,8 +688,8 @@ class Finding(unittest.TestCase):
 
     def test_sweep_finds_the_service_among_closed_ports(self):
         device, echo = handshake_server(DEVICE_REPLY), handshake_server(None)
-        self.addCleanup(device.close)
-        self.addCleanup(echo.close)
+        self.addCleanup(helpers.stop, device)
+        self.addCleanup(helpers.stop, echo)
         closed = []
         for _ in range(40):
             c = socket.create_server(("127.0.0.1", 0))

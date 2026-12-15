@@ -17,7 +17,7 @@ class NotPaired(Exception):
     """The device no longer knows this host: pair again."""
 
     def __str__(self):
-        return "this device no longer accepts BariStore's pairing; pair again"
+        return "This device no longer accepts BariStore's pairing. Pair it again in Options › Pairing."
 
 
 class VerifyError(Exception):

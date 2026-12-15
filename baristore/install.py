@@ -49,30 +49,35 @@ class Options:
     (bundle.livecontainer_copy), "" for the app as it is; main_profile: the
     extensions are signed with the app's profile, as SideStore's "Keep App
     Extensions (Use Main Profile)" signs them: one App ID for the whole app
-    (an app installed before 1.3.4 has an App ID for each)."""
+    (an app installed before 1.3.4 has an App ID for each); keep_id: signed
+    with a certificate, the app keeps its own identifier, so the
+    notifications sent to it reach it (issue 57; an app installed before
+    keeps the identifier it has)."""
 
-    def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False):
+    def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
+                 keep_id=False):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
         self.copy = copy if copy in LIVECONTAINER_COPIES else ""
-        self.main_profile = main_profile
+        self.main_profile, self.keep_id = main_profile, keep_id
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
-                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile}
+                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id}
 
     @classmethod
     def of(cls, d):
         d = d if isinstance(d, dict) else {}
         text = lambda k: d.get(k) if isinstance(d.get(k), str) else ""
         return cls(d.get("remove_extensions") is True, d.get("increased_memory") is True, text("icon"), text("copy"),
-                   d.get("main_profile") is True)
+                   d.get("main_profile") is True, d.get("keep_id") is True)
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
 FIELDS = {"bundle_id": "", "original_id": "", "name": "", "version": "", "source_url": "", "ipa_path": "",
           "team": "", "expires": 0, "installed_at": 0, "icon_url": "", "ids": {}, "increased_memory": False,
           "kind": "", "cert_serial": "", "store_key": "", "origin": "", "channel": "", "custom_icon": "",
-          "lc_cert": "", "jit_requests": [], "jit_read": False}
+          "lc_cert": "", "jit_requests": [], "jit_read": False, "version_date": "", "ipa_version": "",
+          "ipa_build": ""}
 
 
 class Installed:
@@ -84,6 +89,11 @@ class Installed:
     channel: where in the catalog it came from, to offer its updates;
     custom_icon: the user's picture it was signed with ("" its own);
     lc_cert: LiveContainer's certificate for its JIT-less mode;
+    version: as its source lists it (store.newer: its updates); version_date:
+    its version's date as its source gave it; ipa_version, ipa_build: what
+    the IPA it was signed from says (CFBundleShortVersionString,
+    CFBundleVersion), written at every signing: a refresh never changes them
+    (issue 56);
     jit_requests: the kinds of JIT request found in its code when it was
     signed (codesign.jit_requests), or since (`jit_read`: whether its code
     was read; apps 1.3.2 and older signed were not)."""
@@ -120,7 +130,7 @@ class Installed:
         refresh): its own, and Increased Memory Limit kept once it has it."""
         o = self.options
         return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
-                       o.main_profile)
+                       o.main_profile, o.keep_id)
 
 
 def custom_identifier(typed, team):
@@ -179,15 +189,13 @@ def registry_path():
 
 
 def installed():
-    try:
-        with open(registry_path(), "rb") as f:
-            raw = json.load(f)
-    except (OSError, ValueError):
-        raw = []
+    raw = state.read_json(registry_path())
     out = []
     for d in raw if isinstance(raw, list) else []:
         if isinstance(d, dict):
-            e = Installed(**d)
+            e = Installed(**json.loads(json.dumps(d)))      # its own copy: the file's value is kept (state.read_json)
+            if not e.bundle_id:
+                continue                                    # no record of an app (M11: another build's file)
             if not e.kind:
                 e.kind = guess_kind(e)
             # BariStore's source offers what came from its picks and from a retired default (1.4.3): their updates
@@ -314,14 +322,16 @@ class Shared:
 
 
 def shared(portal, team, udid, device_name, session, ask):
-    """The four requests behind Shared, at the same time."""
+    """The four requests behind Shared, at the same time; the device's apps
+    from `session`, or as a list read before (on mobile data, the device
+    not reached yet: S27)."""
     with ThreadPoolExecutor(4) as pool:
         cert = pool.submit(certificate, portal, team, ask)
         device = pool.submit(portal.ensure_device, team, udid, device_name)
         app_ids = pool.submit(portal.app_ids, team)
-        on_device = pool.submit(device_ids, session)
+        on_device = None if isinstance(session, list) else pool.submit(device_ids, session)
         device.result()
-        return Shared(cert.result(), app_ids.result(), on_device.result())
+        return Shared(cert.result(), app_ids.result(), list(session) if on_device is None else on_device.result())
 
 
 def date(unix):
@@ -518,7 +528,8 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
         try:
             bundle.replace_icon(ipa, main, picture)
         except ValueError as e:
-            raise InstallError("the icon cannot be used: %s" % e)
+            log("install: the icon cannot be used: %s" % e)
+            raise InstallError("The icon you chose cannot be used: choose another.")
     bundles = ipa.bundles()
     apps = sorted((b for b in bundles if b.kind != bundle.FRAMEWORK), key=lambda b: b.depth())
     own = [b for b in apps if b.dir == main.dir or not opts.main_profile]
@@ -661,18 +672,33 @@ def signed_with(entry, cert, team):
     return entry.team == team and 0 < made <= entry.installed_at
 
 
-def refresh_profiles(portal, team, session, entries, sh, status):
+# Why a refresh signed an app again, in short for its answer (issue 56): its
+# own words in the catalogs (lang/).
+ANOTHER_CERTIFICATE = "it was signed with another certificate"
+APP_ID_EXPIRED = "its App ID had expired"
+NO_NEW_PROFILE = "its new profile could not be installed"
+SIGNED_AGAIN = (ANOTHER_CERTIFICATE, APP_ID_EXPIRED, NO_NEW_PROFILE)
+
+
+def refresh_profiles(portal, team, device, entries, sh, status):
     """The quick refresh, as AltStore and SideStore do it: an app on the
     device, signed with the certificate BariStore still signs with, only
     needs fresh profiles for its App IDs; misagent installs them and nothing
-    is signed or sent. Every profile is asked for at the same time. Per
-    app: ("ok", expires, cert serial) or ("full", why it needs a full
-    refresh)."""
+    is signed or sent. Per app: ("ok", expires, cert serial) or ("full", why
+    it needs a full refresh, for the log; why in short, for the answer:
+    SIGNED_AGAIN). `device()`: the session, asked for once the profiles came
+    (on mobile data: in Airplane Mode, S27)."""
+    return install_profiles(device, fetch_profiles(portal, team, entries, sh, status), status)
+
+
+def fetch_profiles(portal, team, entries, sh, status):
+    """The quick refresh's part with Apple: every profile asked for at the
+    same time. What install_profiles takes."""
     cert, existing = sh.cert, sh.app_ids
     plans = []
     for e in entries:
         if not signed_with(e, cert, team):
-            plans.append("it is signed with another certificate")
+            plans.append(("it is signed with another certificate", ANOTHER_CERTIFICATE))
             continue
         # Use main profile: the extensions' identifiers are no App IDs; the app's profile is theirs.
         wanted_ids = [e.bundle_id] if e.options.main_profile else list(e.ids.values()) or [e.bundle_id]
@@ -680,13 +706,13 @@ def refresh_profiles(portal, team, session, entries, sh, status):
         for i in wanted_ids:
             a = next((x for x in existing if x.identifier == i), None)
             if a is None:
-                apps = "its App ID %s expired and is registered again" % i
+                apps = ("its App ID %s expired and is registered again" % i, APP_ID_EXPIRED)
                 break
             apps.append(a)
         plans.append(apps)
     wanted = {a.id: a for p in plans if isinstance(p, list) for a in p}
     if not wanted:
-        return [("ok", 0, cert.serial) if isinstance(p, list) else ("full", p) for p in plans]
+        return cert, plans, {}
     status("Getting %d new profile%s" % (len(wanted), "" if len(wanted) == 1 else "s"))
 
     def fetch(app):
@@ -700,19 +726,27 @@ def refresh_profiles(portal, team, session, entries, sh, status):
         return (profile, _unix(p.get("ExpirationDate"))), None
 
     with ThreadPoolExecutor(min(len(wanted), 8)) as pool:
-        profiles = dict(zip(wanted, pool.map(fetch, wanted.values())))
-    status("Installing the new profiles")
-    done = {}
-    out = []
+        return cert, plans, dict(zip(wanted, pool.map(fetch, wanted.values())))
+
+
+def install_profiles(device, fetched, status):
+    """The quick refresh's part on the device (fetch_profiles' `fetched`)."""
+    cert, plans, profiles = fetched
+    if not profiles:
+        return [("ok", 0, cert.serial) if isinstance(p, list) else ("full",) + p for p in plans]
+    done, out, session = {}, [], None
     for plan in plans:
         if not isinstance(plan, list):
-            out.append(("full", plan))
+            out.append(("full",) + plan)
             continue
         until, failed = None, None
         for app in plan:
             if app.id not in done:
                 got, why = profiles[app.id]
                 if got:
+                    if session is None:
+                        session = device()
+                        status("Installing the new profiles")
                     try:
                         services.install_profile(session, got[0])
                         done[app.id] = (got[1], None)
@@ -725,7 +759,7 @@ def refresh_profiles(portal, team, session, entries, sh, status):
                 failed = why
             elif t:
                 until = t if until is None else min(until, t)
-        out.append(("full", failed) if failed else ("ok", until or 0, cert.serial))
+        out.append(("full", failed, NO_NEW_PROFILE) if failed else ("ok", until or 0, cert.serial))
     return out
 
 

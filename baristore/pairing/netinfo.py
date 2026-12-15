@@ -159,6 +159,37 @@ def discover():
     return info
 
 
+def shown(addr):
+    """An address as a log may show it (issues are public): private and
+    link-local ones whole, a public one only by its network (its first two
+    IPv4 numbers, its first two IPv6 groups)."""
+    a = addr.split("%")[0]
+    if ":" in a:
+        return a if a.lower().startswith(("fe80", "fd", "fc")) or a == "::1" else ":".join(a.split(":")[:2]) + ":…"
+    private = a.startswith(("10.", "192.168.", "127.", "169.254.", "198.18.", "198.19.")) or \
+        re.match(r"172\.(1[6-9]|2\d|3[01])\.", a) or re.match(r"100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.", a)
+    return a if private else ".".join(a.split(".")[:2]) + ".…"
+
+
+def summary():
+    """The network as a log line each (issue 60): every interface with an
+    address, and its addresses (shown); the VPN tunnels that are up, whether
+    or not the loopback answers."""
+    text, how = run_ifconfig()
+    ifaces = parse_ifconfig(text) if text else []
+    parts, tunnels = [], []
+    for i in ifaces:
+        addrs = [e["addr"] + (" -> " + e["peer"] if e["peer"] else "") for e in i["inet"] if e["addr"] != "127.0.0.1"]
+        addrs += [a for a in i["inet6"] if a.split("%")[0] != "::1"]
+        if not addrs:
+            continue
+        parts.append("%s %s" % (i["name"], ", ".join(" -> ".join(shown(x) for x in a.split(" -> ")) for a in addrs)))
+        if i["name"].startswith(("utun", "ipsec")) and any(not _link_local(e["addr"]) for e in i["inet"]):
+            tunnels.append(i["name"])
+    return [("interfaces", "; ".join(parts) or "none (%s)" % how),
+            ("tunnels", ", ".join(tunnels) + " up" if tunnels else "none up")]
+
+
 def cellular_up():
     """Whether mobile data has an address now (a pdp_ip interface with an IPv4
     or a global IPv6 one): True, False (Airplane Mode, or no mobile data on

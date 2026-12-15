@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>BariStore link tests</title>
+<style>
+:root { color-scheme: light dark; --bg: #f2f2f7; --card: #fff; --ink: #000; --dim: #6c6c70; --line: #c6c6c8; --navy: #15337f; --red: #d70015; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --card: #1c1c1e; --ink: #fff; --dim: #98989f; --line: #38383a; --navy: #5b7fdc; --red: #ff6961; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 -apple-system, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+main { max-width: 680px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 48px; }
+h1 { font-size: 30px; margin: 8px 0 4px; }
+h2 { font-size: 13px; font-weight: 400; text-transform: uppercase; color: var(--dim); margin: 28px 16px 6px; }
+p.lead { color: var(--dim); margin: 0 0 16px; }
+.card { background: var(--card); border-radius: 12px; overflow: hidden; }
+.row { padding: 12px 16px; border-top: 0.5px solid var(--line); }
+.row:first-child { border-top: 0; }
+.controls { display: grid; gap: 10px; padding: 12px 16px; }
+label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 0.5px solid var(--line); background: var(--bg); color: var(--ink); }
+.case b { display: block; }
+a.link { display: inline-block; margin: 8px 0 6px; padding: 8px 14px; border-radius: 999px; background: var(--navy); color: #fff; text-decoration: none; font-weight: 600; }
+code { display: block; font: 12px/1.35 ui-monospace, Menlo, monospace; color: var(--dim); overflow-wrap: anywhere; word-break: break-all; max-height: 4.2em; overflow: hidden; }
+.expect { margin: 6px 0 0; }
+.expect q { font-style: italic; }
+.expect q::before, .expect q::after { content: none; }
+.says { display: block; margin-top: 4px; padding-left: 10px; border-left: 3px solid var(--line); }
+.notes li { margin: 4px 0; }
+.error { color: var(--red); }
+</style>
+</head>
+<body>
+<main>
+  <h1 data-t="BariStore link tests">BariStore link tests</h1>
+  <p class="lead" data-t="lead"></p>
+  <div class="card controls">
+    <label><span data-t="Language">Language</span>
+      <select id="lang"><option value="en">English</option><option value="tr">Türkçe</option></select></label>
+    <label><span>a-Shell</span>
+      <select id="scheme"><option value="ashell">ashell://</option><option value="ashellmini">ashellmini://</option><option value="ashellplus">ashellplus://</option></select></label>
+    <label><span data-t="Form">Form</span>
+      <select id="form"><option value="readable" data-t="Readable">Readable</option><option value="base64">Base64</option></select></label>
+  </div>
+  <h2 data-t="Each time">Each time</h2>
+  <div class="card"><div class="row"><ul class="notes" id="notes"></ul></div></div>
+  <div id="cases"></div>
+  <p class="lead" id="loaded"></p>
+</main>
+<script>
+"use strict";
+// Links as docs/links.html makes them: {scheme}://baristore%20open%20{kind}%20{part}… or {kind}.{base64url}….
+const FILES = location.protocol === "https:" ? new URL("files/", location.href).href
+  : "https://raw.githack.com/barismd/BariStore/test/docs/dev/files/";
+const SOURCE = FILES + "source.json";
+const OWN = "https://raw.githubusercontent.com/barismd/BariStore/altsource/apps.json";
+const LC_IPA = "https://github.com/LiveContainer/LiveContainer/releases/download/3.8.0/LiveContainer.ipa";
+const TEST_APP = "io.github.barismd.baristore.testapp";
+
+function literal(value) {
+  if (/^[a-zA-Z0-9._:/-]+$/.test(value)) return encodeURIComponent(value);
+  return encodeURIComponent("'" + value.replaceAll("'", "%27") + "'").replaceAll("'", "%27");
+}
+function b64(text) {
+  return btoa(String.fromCharCode(...new TextEncoder().encode(text))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+const el = (id) => document.getElementById(id);
+function link(c) {
+  const target = "raw" in c ? (el("form").value === "base64" && c.raw64 ? c.raw64 : c.raw)
+    : el("form").value === "base64" ? [c.kind, ...c.parts.map(b64)].join(".") : [c.kind, ...c.parts.map(literal)].join("%20");
+  return el("scheme").value + "://baristore%20open" + (target ? "%20" + target : "");
+}
+
+// The page's words; what BariStore says is its own catalog's (baristore/lang/), as it shows it.
+const WORDS = {
+  tr: {
+    "BariStore link tests": "BariStore bağlantı testleri",
+    lead: "Her bağlantıya dokunun ve BariStore'un altında yazanı yaptığına bakın. Yalnızca test dalında durur; buradaki sertifikalar ve IPA sahtedir.",
+    "Language": "Dil", "Form": "Biçim", "Readable": "Okunur", "Each time": "Her seferinde",
+    "Opens": "Açılanlar", "Certificates (fake files)": "Sertifikalar (sahte dosyalar)", "Broken links": "Bozuk bağlantılar",
+    "Expected:": "Beklenen:", "BariStore says": "BariStore der ki",
+    "Its catalog could not be read: BariStore's words are in English.": "Kataloğu okunamadı: BariStore'un sözleri İngilizce.",
+  },
+};
+const NOTES = [
+  ["With BariStore running, the link opens in it at once, over the page you were on. A dialog or a task that is open waits: the link comes after it.",
+   "BariStore açıkken bağlantı hemen onda, bulunduğunuz sayfanın üstünde açılır. Açık bir pencere ya da görev varsa bağlantı onun ardından gelir."],
+  ["iPhone: if the link does not open at once, quit BariStore: it must open then, and the terminal must say nothing more.",
+   "iPhone: bağlantı hemen açılmazsa BariStore'dan çıkın: o zaman açılmalı ve terminal başka bir şey yazmamalı."],
+  ["iPad: a-Shell opens a new window for the link; it must close by itself and the link opens in BariStore's window. If BariStore's page is not shown anywhere, the new window shows it with the link.",
+   "iPad: a-Shell bağlantı için yeni bir pencere açar; bu pencere kendiliğinden kapanmalı ve bağlantı BariStore'un penceresinde açılmalı. BariStore'un sayfası hiçbir yerde görünmüyorsa yeni pencere sayfayı bağlantıyla gösterir."],
+  ["With BariStore closed, the link starts it; after setup (if any) it shows the link.",
+   "BariStore kapalıyken bağlantı onu başlatır; kurulum varsa kurulumdan sonra bağlantıyı gösterir."],
+  ["A link never says anything in the terminal: what is wrong is said on BariStore's page.",
+   "Bağlantı terminale hiçbir şey yazmaz: yanlış olan BariStore'un sayfasında söylenir."],
+];
+const CANNOT = "This link cannot be opened.";
+const SECTIONS = [
+  ["Opens", [
+    { kind: "source", parts: [SOURCE],
+      title: ["A source you do not have", "Sizde olmayan bir kaynak"],
+      expect: ["Asks to add it by its own name, with its number of apps and its address. Add: a toast and the source's page in Options › Sources. Cancel: nothing changes.",
+        "Kendi adıyla, uygulama sayısı ve adresiyle eklemeyi sorar. Ekle: bir bildirim ve Seçenekler › Kaynaklar'da kaynağın sayfası. Vazgeç: hiçbir şey değişmez."],
+      says: [["Add {0}?", "BariStore Test Source"], ["{0} app", 2]] },
+    { kind: "source", parts: [SOURCE.replace("https://raw.githack.com/", "https://RAW.GitHack.com/") + "/"],
+      title: ["The same source, spelt otherwise (once added)", "Aynı kaynak, başka yazılışla (ekledikten sonra)"],
+      expect: ["Opens the source's page at once, without asking: it is the same file.",
+        "Sormadan kaynağın sayfasını açar: aynı dosyadır."] },
+    { kind: "source", parts: [SOURCE + "?v=1&note=it's+here"],
+      title: ["An address with punctuation", "Noktalama içeren bir adres"],
+      expect: ["As the first link (or its page, once added), the address shown whole, apostrophe included.",
+        "İlk bağlantı gibi (ekledikten sonra sayfası), adres kesme işareti dahil eksiksiz görünür."] },
+    { kind: "source", parts: [SOURCE + "?long=" + "abcdefghij".repeat(70)],
+      title: ["A very long address", "Çok uzun bir adres"],
+      expect: ["The question shows the address wrapped inside the dialog, never wider than the screen; the buttons stay reachable.",
+        "Soru adresi pencerenin içinde satırlara bölerek gösterir, ekrandan taşmaz; düğmelere ulaşılır."] },
+    { kind: "source", parts: [OWN],
+      title: ["BariStore's own source", "BariStore'un kendi kaynağı"],
+      expect: ["Opens its page in Options › Sources (asks to add it if you removed it).",
+        "Seçenekler › Kaynaklar'da sayfasını açar (kaldırdıysanız eklemeyi sorar)."] },
+    { kind: "app", parts: ["com.kdt.livecontainer"],
+      title: ["An app: LiveContainer", "Bir uygulama: LiveContainer"],
+      expect: ["Opens LiveContainer's page in Featured: LiveContainer, not LiveContainer + SideStore. Right after BariStore starts, it waits until the sources are read.",
+        "Öne Çıkanlar'da LiveContainer'ın sayfasını açar: LiveContainer + SideStore değil, LiveContainer. BariStore yeni açıldıysa kaynaklar okunana dek bekler."] },
+    { kind: "app", parts: ["io.github.barismd.nothing"],
+      title: ["An app none of your sources has", "Hiçbir kaynağınızda olmayan bir uygulama"],
+      expect: ["Says it cannot be opened, and why.", "Açılamadığını ve nedenini söyler."],
+      says: [[CANNOT], ["None of your sources has this app: %s.", "io.github.barismd.nothing"]] },
+    { kind: "sourceapp", parts: [SOURCE, TEST_APP],
+      title: ["A source and its app", "Bir kaynak ve uygulaması"],
+      expect: ["Without the source: asks to add it and open Test App; Add: Test App's page in Featured. With it: Test App's page at once.",
+        "Kaynak yoksa eklemeyi ve Test App'i açmayı sorar; Ekle: Öne Çıkanlar'da Test App'in sayfası. Kaynak varsa doğrudan Test App'in sayfası."],
+      says: [["Add {0} and open {1}?", "BariStore Test Source", "Test App"]] },
+    { kind: "sourceapp", parts: [SOURCE, "com.kdt.livecontainer"],
+      title: ["A source with an app it does not offer", "Sunmadığı bir uygulamayla bir kaynak"],
+      expect: ["Says it cannot be opened, and why. Nothing is added.", "Açılamadığını ve nedenini söyler. Hiçbir şey eklenmez."],
+      says: [[CANNOT], ["%s does not offer this app: %s.", "BariStore Test Source", "com.kdt.livecontainer"]] },
+    { kind: "ipa", parts: [LC_IPA],
+      title: ["An IPA: LiveContainer's", "Bir IPA: LiveContainer'ınki"],
+      expect: ["Add IPA downloads it, then shows its name, icon, version and size before anything is installed. Cancel stops the download.",
+        "IPA ekle onu indirir, sonra bir şey yüklemeden adını, simgesini, sürümünü ve boyutunu gösterir. Vazgeç indirmeyi durdurur."] },
+    { kind: "ipa", parts: [FILES + "picture.png"],
+      title: ["An IPA that is a picture", "Resim olan bir IPA"],
+      expect: ["Add IPA downloads it and says it is not an IPA. Nothing is kept.", "IPA ekle onu indirir ve bunun bir IPA olmadığını söyler. Hiçbir şey saklanmaz."],
+      says: [["This file is not an IPA."]] },
+  ]],
+  ["Certificates (fake files)", [
+    { kind: "certificate", parts: [FILES + "picture.png", FILES + "missing.mobileprovision"],
+      title: ["A picture as the .p12", ".p12 yerine bir resim"],
+      expect: ["Says the file is not a .p12, before any password is asked.", "Parola sorulmadan dosyanın .p12 olmadığını söyler."],
+      says: [[CANNOT], ["The certificate's file is not a .p12."]] },
+    { kind: "certificate", parts: [FILES + "missing.p12", FILES + "missing.mobileprovision"],
+      title: ["A file that is not there", "Orada olmayan bir dosya"],
+      expect: ["Says the certificate could not be downloaded, and the server's answer.", "Sertifikanın indirilemediğini ve sunucunun yanıtını söyler."],
+      says: [[CANNOT], ["The certificate could not be downloaded."], ["It answered HTTP %d.", 404]] },
+    { raw: "certificate%20" + literal(FILES + "picture.png") + "%20" + literal(FILES + "picture.png"),
+      raw64: "certificate." + b64(FILES + "picture.png") + "." + b64(FILES + "picture.png"),
+      title: ["The same file twice", "Aynı dosya iki kez"],
+      expect: ["Says the certificate and its profile are the same file. Nothing is downloaded.", "Sertifika ile profilinin aynı dosya olduğunu söyler. Hiçbir şey indirilmez."],
+      says: [[CANNOT], ["The certificate and its profile are the same file."]] },
+    { make: true,
+      title: ["Your own certificate", "Kendi sertifikanız"],
+      expect: ["Make its link with the link maker, from your own .p12 and profile addresses: it opens Options › Certificates › Add with both files in, and asks only for the password.",
+        "Bağlantısını kendi .p12 ve profil adreslerinizle bağlantı oluşturucuda yapın: Seçenekler › Sertifikalar › Ekle'yi iki dosya da içinde olarak açar ve yalnızca parolayı sorar."] },
+  ]],
+  ["Broken links", [
+    { raw: "source%20" + literal("http://example.org/apps.json"), raw64: "source." + b64("http://example.org/apps.json"),
+      title: ["http://", "http://"], expect: ["Says why.", "Nedenini söyler."], says: [[CANNOT], ["Links open https:// addresses only."]] },
+    { raw: "source%20%27https%3A%2F%2Fexample.org%2Fa%20b.json%27",
+      title: ["A space in the address", "Adreste boşluk"], expect: ["Says why.", "Nedenini söyler."], says: [[CANNOT], ["Links open https:// addresses only."]] },
+    { raw: "thing%20" + literal("https://example.org/apps.json"), raw64: "thing." + b64("https://example.org/apps.json"),
+      title: ["A kind BariStore does not know", "BariStore'un bilmediği bir tür"], expect: ["Says why.", "Nedenini söyler."],
+      says: [[CANNOT], ["This link's kind is not known: %s.", "thing"]] },
+    { raw: "sourceapp%20" + literal(SOURCE), raw64: "sourceapp." + b64(SOURCE),
+      title: ["A part missing", "Eksik bir parça"], expect: ["Says why.", "Nedenini söyler."], says: [[CANNOT], ["This link is missing a part."]] },
+    { raw: "app%20com.kdt.livecontainer%20com.kdt.livecontainer2", raw64: "app." + b64("com.kdt.livecontainer") + "." + b64("com.kdt.livecontainer2"),
+      title: ["A part too many", "Fazladan bir parça"], expect: ["Says why.", "Nedenini söyler."], says: [[CANNOT], ["This link has a part too many."]] },
+    { raw: "source.%40%40%40",
+      title: ["Broken Base64", "Bozuk Base64"], expect: ["Says why.", "Nedenini söyler."], says: [[CANNOT], ["This link's Base64 is broken."]] },
+    { raw: "source%20" + literal("https://example.org/apps.json?x=" + "a".repeat(4200)), raw64: "source." + b64("https://example.org/apps.json?x=" + "a".repeat(4200)),
+      title: ["Too long", "Çok uzun"], expect: ["Says why.", "Nedenini söyler."], says: [[CANNOT], ["This link is too long."]] },
+    { raw: "app%20%27com.example%2Fapp%27", raw64: "app." + b64("com.example/app"),
+      title: ["Not an app's identifier", "Uygulama kimliği değil"], expect: ["Says why.", "Nedenini söyler."],
+      says: [[CANNOT], ["This is not an app's identifier: %s.", "com.example/app"]] },
+    { raw: "",
+      title: ["Nothing to open", "Açacak bir şey yok"], expect: ["Says why.", "Nedenini söyler."], says: [[CANNOT], ["This link opens nothing."]] },
+  ]],
+];
+
+let catalog = {}, lang = "en";
+const word = (text) => (WORDS[lang] || {})[text] || text;
+// BariStore's own text in the chosen language, from its catalog: a key with {0}… for its %s and %d.
+function says(entry) {
+  const [key, ...args] = entry;
+  let n = -1;
+  const form = key.replace(/%[sd]/g, () => "{" + ++n + "}");
+  let v = lang === "en" ? null : catalog[form];
+  if (v && typeof v === "object") v = v[new Intl.PluralRules(lang).select(+args[0])] || v.other;
+  return (typeof v === "string" && v ? v : form).replace(/\{(\d)\}/g, (_, i) => args[+i] ?? "");
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function draw() {
+  const k = lang === "tr" ? 1 : 0;
+  document.documentElement.lang = lang;
+  for (const n of document.querySelectorAll("[data-t]")) n.textContent = word(n.dataset.t);
+  el("notes").innerHTML = NOTES.map((t) => `<li>${esc(t[k])}</li>`).join("");
+  el("cases").innerHTML = SECTIONS.map(([name, cases]) => `<h2>${esc(word(name))}</h2><div class="card">${cases.map((c) => {
+    const href = c.make ? "../links.html" : link(c);
+    return `<div class="row case"><b>${esc(c.title[k])}</b>
+      <a class="link" href="${esc(href)}">${c.make ? (k ? "Bağlantı oluşturucu" : "Link maker") : (k ? "Aç" : "Open")}</a>
+      ${c.make ? "" : `<code>${esc(href)}</code>`}
+      <div class="expect">${esc(word("Expected:"))} ${esc(c.expect[k])}
+      ${c.says ? `<span class="says">${esc(word("BariStore says"))}: ${c.says.map((s) => `<q>${esc(says(s))}</q>`).join(" ")}</span>` : ""}</div></div>`;
+  }).join("")}</div>`).join("");
+}
+async function choose(code) {
+  lang = code;
+  el("loaded").textContent = "";
+  catalog = {};
+  if (code !== "en") {
+    try {
+      const r = await fetch(new URL("../../baristore/lang/" + code + ".json", location.href.startsWith("http") ? location.href : FILES));
+      catalog = r.ok ? await r.json() : {};
+      if (!r.ok) throw Error();
+    } catch {
+      el("loaded").textContent = word("Its catalog could not be read: BariStore's words are in English.");
+      el("loaded").className = "lead error";
+    }
+  }
+  draw();
+}
+el("lang").onchange = () => choose(el("lang").value);
+el("scheme").onchange = el("form").onchange = draw;
+el("lang").value = /^tr\b/i.test(navigator.language) ? "tr" : "en";
+choose(el("lang").value);
+</script>
+</body>
+</html>

@@ -126,8 +126,8 @@ def _main_info_name(file_names):
 
 
 class Peek:
-    def __init__(self, name, id, version, extensions, removable):
-        self.name, self.id, self.version = name, id, version
+    def __init__(self, name, id, version, extensions, removable, build=""):
+        self.name, self.id, self.version, self.build = name, id, version, build
         self.extensions, self.removable = extensions, removable
 
 
@@ -146,7 +146,8 @@ def peek(path):
     if not text("CFBundleIdentifier"):
         raise BundleError("The app has no bundle identifier.")
     shown = text("CFBundleDisplayName") or text("CFBundleName") or text("CFBundleExecutable")
-    return Peek(shown, text("CFBundleIdentifier"), text("CFBundleShortVersionString"), extensions, removable)
+    return Peek(shown, text("CFBundleIdentifier"), text("CFBundleShortVersionString"), extensions, removable,
+                text("CFBundleVersion"))
 
 
 def jit_requests(path):
