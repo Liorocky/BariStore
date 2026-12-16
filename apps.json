@@ -452,6 +452,53 @@
  ],
  "news": [
   {
+   "identifier": "baristore-1.5.0",
+   "title": "BariStore 1.5.0",
+   "caption": "BariStore now works on mobile data too: it talks to Apple and downloads there, then asks for Airplane Mode for the step on the device. Sources can be imported and exported in bulk, up to 500 at once from a TXT or JSON list. Plus many fixes and optimizations. Update it in My Apps › Updates.",
+   "date": "2026-12-16",
+   "tintColor": "15337F",
+   "url": "https://github.com/barismd/BariStore/releases/tag/v1.5.0",
+   "notify": false,
+   "localized": {
+    "es": {
+     "title": "BariStore 1.5.0",
+     "caption": "BariStore ahora también funciona con datos móviles: habla con Apple y descarga por ahí, y luego pide el modo Avión para el paso en el dispositivo. Las fuentes se pueden importar y exportar en bloque, hasta 500 a la vez desde una lista TXT o JSON. Además, muchas correcciones y optimizaciones. Actualízalo en Mis apps › Actualizaciones."
+    },
+    "pt": {
+     "title": "BariStore 1.5.0",
+     "caption": "O BariStore agora também funciona com dados celulares: fala com a Apple e baixa por eles, depois pede o Modo Avião para a etapa no dispositivo. As fontes podem ser importadas e exportadas em lote, até 500 de uma vez a partir de uma lista TXT ou JSON. Além disso, muitas correções e otimizações. Atualize-o em Meus Apps › Atualizações."
+    },
+    "fr": {
+     "title": "BariStore 1.5.0",
+     "caption": "BariStore fonctionne désormais aussi en données cellulaires : il parle à Apple et télécharge par ce biais, puis demande le mode Avion pour l'étape sur l'appareil. Les sources s'importent et s'exportent en lot, jusqu'à 500 à la fois depuis une liste TXT ou JSON. Et de nombreuses corrections et optimisations. Mettez-le à jour dans Mes apps › Mises à jour."
+    },
+    "tr": {
+     "title": "BariStore 1.5.0",
+     "caption": "BariStore artık hücresel veriyle de çalışıyor: Apple'a bağlanmayı ve indirmeleri hücresel veriyle yapar, aygıttaki adım için Uçak Modu'nu açmanızı ister. Kaynaklar toplu olarak içe ve dışa aktarılabiliyor: bir TXT ya da JSON listesinden tek seferde 500'e kadar. Ayrıca birçok hata düzeltmesi ve iyileştirme yapıldı. Uygulamalarım › Güncellemeler'den güncelleyin."
+    },
+    "ru": {
+     "title": "BariStore 1.5.0",
+     "caption": "BariStore теперь работает и по сотовой сети: связывается с Apple и загружает через неё, а для шага на устройстве просит включить авиарежим. Источники можно импортировать и экспортировать пакетом, до 500 за раз из списка TXT или JSON. А также много исправлений и оптимизаций. Обновите его в разделе Мои приложения › Обновления."
+    },
+    "ar": {
+     "title": "BariStore 1.5.0",
+     "caption": "يعمل BariStore الآن عبر البيانات الخلوية أيضًا: يتصل بـ Apple ويُنزّل عبرها، ثم يطلب تشغيل وضع الطيران للخطوة على الجهاز. يمكن استيراد المصادر وتصديرها دفعة واحدة، حتى 500 مصدر من قائمة TXT أو JSON. بالإضافة إلى إصلاحات وتحسينات كثيرة. حدّثه من تطبيقاتي › التحديثات."
+    },
+    "zh": {
+     "title": "BariStore 1.5.0",
+     "caption": "BariStore 现在也能使用蜂窝数据：通过蜂窝数据连接 Apple 并下载，然后在进行设备上的步骤前请你打开飞行模式。源可以批量导入和导出，一次最多 500 个，支持 TXT 或 JSON 列表。另有许多修复和优化。请在“我的 App › 更新”中更新。"
+    },
+    "zh-Hant": {
+     "title": "BariStore 1.5.0",
+     "caption": "BariStore 現在也能使用行動數據：透過行動數據連線 Apple 並下載，接著在進行裝置上的步驟前請你開啟飛航模式。來源可以批次匯入和匯出，一次最多 500 個，支援 TXT 或 JSON 列表。另有許多修正與最佳化。請在「我的 App › 更新」中更新。"
+    },
+    "ja": {
+     "title": "BariStore 1.5.0",
+     "caption": "BariStore がモバイルデータ通信でも使えるようになりました。Apple との通信とダウンロードをモバイルデータ通信で行い、デバイスでの手順の前に機内モードをオンにするよう求めます。ソースは TXT または JSON のリストから一度に最大500件まで、まとめて読み込み・書き出しできます。ほかにも多くの修正と最適化を行いました。マイApp › アップデート からアップデートしてください。"
+    }
+   }
+  },
+  {
    "identifier": "baristore-refresh-shortcut-1.4.2",
    "title": "Make the Refresh all Shortcut again",
    "caption": "Since BariStore 1.4.2, Refresh all runs as Execute Long Command, which reports its progress and runs as long as a refresh needs. The old Shortcut's Execute Command has about 10 seconds and can stop before the refresh ends. Make it again from Options › Shortcuts › Refresh all.",
