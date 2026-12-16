@@ -756,6 +756,26 @@ class Finding(unittest.TestCase):
             session._Search()._find()
         self.assertEqual((str(e.exception), knocked), (session.OFF_WIFI, [50321, session.PAIRING_PORT]))
 
+    def test_no_loopback_is_logged_once_until_it_answers(self):
+        os.environ.pop("BARISTORE_DEVICE", None)
+        said, echo = [], [False]
+        real = (session.netinfo.wifi_joined, session.udp_echo, session.tcp_echo, session.VPN_WAIT, session.log)
+        self.addCleanup(lambda: (setattr(session.netinfo, "wifi_joined", real[0]), setattr(session, "udp_echo", real[1]),
+                                 setattr(session, "tcp_echo", real[2]), setattr(session, "VPN_WAIT", real[3]),
+                                 setattr(session, "log", real[4]), session._said.clear()))
+        session.netinfo.wifi_joined = lambda: True
+        session.udp_echo = session.tcp_echo = lambda host, data, wait: echo[0]
+        session.VPN_WAIT, session.log = 0, said.append
+        session._said.clear()
+        for _ in range(3):
+            self.assertEqual(session.route(), session.NO_VPN)
+        self.assertEqual(len(said), 1)
+        echo[0] = True
+        self.assertIsNone(session.route())
+        echo[0] = False
+        self.assertEqual(session.route(), session.NO_VPN)
+        self.assertEqual(len(said), 2)
+
     def test_a_loopback_that_hands_back_tcp_alone(self):
         # sing-box's and mihomo's loopback-address (Karing, Clash Mi) hands back TCP and no datagram: the check asks
         # both at once (1.4.0-alpha.4 asked UDP alone and said "not connected").

@@ -210,7 +210,7 @@ def route(airplane=False, force=False):
     if override_endpoint():
         return None
     if not force and netinfo.wifi_joined() is False and not (airplane and netinfo.cellular_up() is False):
-        log("device: not on Wi-Fi (no en interface has an IPv4 address)%s" % (", and mobile data is on" if airplane else ""))
+        _once("wifi", "device: not on Wi-Fi (no en interface has an IPv4 address)%s" % (", and mobile data is on" if airplane else ""))
         return NO_WIFI_JIT if airplane else NO_WIFI
     # Asked again for VPN_WAIT seconds: back in the foreground the first try
     # can go nowhere while the VPN comes back (the owner's log, 1.1.0), and a
@@ -218,10 +218,22 @@ def route(airplane=False, force=False):
     end = time.monotonic() + VPN_WAIT
     while not looped(0.6):
         if time.monotonic() >= end:
-            log("device: nothing came back from %s in %d s" % (LOOPBACK, VPN_WAIT))
+            _once("vpn", "device: nothing came back from %s in %d s" % (LOOPBACK, VPN_WAIT))
             return NO_VPN
         time.sleep(0.3)
+    _said.clear()
     return None
+
+
+_said = set()
+
+
+def _once(key, line):
+    """A line that comes with every try while nothing changes, logged the first time and again only after the
+    loopback answered in between."""
+    if key not in _said:
+        _said.add(key)
+        log(line)
 
 
 ANSWERED, CLOSED, SILENT = "answered", "closed", "silent"

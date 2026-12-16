@@ -351,9 +351,6 @@ class Web:
         self.guard = threading.Lock()       # the listener is made again (watch) or closed (stop), never both
         self.asked_at = self.left_at = 0.0      # the page's last request (not a beacon), its last leaving
         self.shown_at = 0.0                     # the page's last ask for the state while it was shown
-        self.log_ok, self.log_at, self.log_until = None, 0.0, 0.0     # a-Shell's log read for links (S28)
-        self.log_tries, self.log_why = 0, ""        # tests of the log made, why links were not read last
-        self.log_busy = threading.Lock()            # one read of the log at a time
         Share.port = port
 
     def start(self):
@@ -410,9 +407,6 @@ class Web:
                 back, there = now, self.asked_at > self.left_at
                 if not self.answers(timeout=0.5):
                     self.make_again()
-                # a-Shell logs a link as it comes back in front, before or after the page asks: read for a while
-                # (after the listener: a test of the log that fails takes up to 3 s).
-                self.read_links(retry=True, window=True)
                 misses, asked = 0, time.time()
             elif now - asked >= self.every:
                 if self.answers():
@@ -428,66 +422,7 @@ class Web:
                 if there and self.asked_at < back:
                     self.page_again()
                 back = 0.0
-            if now - self.log_at >= (self.look_every if now < self.log_until else self.log_every):
-                self.read_links()
             last = time.time()      # after the checks: one that hung is not a stop
-
-    log_every = 10          # seconds between reads of a-Shell's log
-    look_every, look_for = 0.5, 10      # ... and for this many seconds after a-Shell came in front or back from a stop
-    log_tests = 5           # tests of the log's reading made, over the times a-Shell comes in front
-
-    def read_links(self, retry=False, window=False):
-        """An iPhone's links tapped while BariStore runs (S28): a-Shell queues
-        their command behind BariStore, and logs each link first; read there,
-        each opens now, and its command ends quietly once it runs
-        (links.taken). An iPad opens a window of its own for a link, whose
-        command finds this store (`take_link`). `window`: a-Shell came in
-        front (or back from a stop): look every 0.5 s for 10 s. `retry`: a
-        test of the log that failed is made again (up to 5 times)."""
-        if window:
-            self.log_until = time.time() + self.look_for
-        self.log_at = time.time()
-        if not self.log_busy.acquire(blocking=False):
-            return
-        try:
-            self._read_links(retry)
-        finally:
-            self.log_busy.release()
-
-    def _why(self, why):
-        if why != self.log_why:
-            self.log_why = why
-            log("web: links are not read from a-Shell's log: %s" % why)
-
-    def _read_links(self, retry):
-        if not self.bridge.on:
-            return self._why("the bridge is off")
-        if self.log_ok is None or (not self.log_ok and retry and self.log_tries < self.log_tests):
-            if self.bridge.ipad():
-                self.log_ok, self.log_tries = False, self.log_tests
-                return self._why("an iPad opens a window for a link")
-            self.log_tries += 1
-            self.log_ok = bool(self.bridge.watch_links())
-            if not self.log_ok:
-                log("web: the test of a-Shell's log failed (%d of %d)" % (self.log_tries, self.log_tests))
-            elif time.time() < self.log_until:
-                # Tested as a-Shell came in front: the link that brought it was logged a moment before the test.
-                self.bridge.read_since = min(self.bridge.read_since, self.log_until - self.look_for - 5)
-        if not self.log_ok:
-            return self._why("its test failed")
-        self.log_why = ""
-        lines = self.bridge.links()
-        if lines:
-            log("web: a-Shell's log has %d new line(s) about a link" % len(lines))
-        for _, line in lines:
-            args = links.from_log(line)
-            if args is None:
-                log("web: a link that is not BariStore's was left")
-                continue
-            link = links.read(args)
-            log("web: a link a-Shell logged opens now: %s" % (link["kind"] or "an error"))
-            links.seen(link)
-            self.app.open_link(link)
 
     def take_link(self, link, window):
         """A link's command found this store running: "there" when the page
@@ -608,6 +543,15 @@ def _options(r):
                            main_profile=r.get("main_profile") is True, keep_id=r.get("keep_id") is True)
 
 
+# The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
+# "task: start" line says it.
+QUIET = frozenset((
+    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
+    "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
+    "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
+    "pair", "login", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
+    "sign_again", "refresh", "refresh_all", "delete", "jit", "update_app", "update_all", "update", "place_pairing",
+    "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate"))
 BUSY = "BariStore is busy with another task: try again once it ends."
 
 
@@ -631,7 +575,7 @@ def action(app, r, web):
     from .app import TaskError
     name = _s(r, "action")
     ok = lambda message="": {"ok": True, "message": message}
-    if name != "answer":
+    if name not in QUIET:
         log("page: %s" % name)
 
     def started(title, job, retry=True, renew=True):
@@ -886,12 +830,9 @@ def action(app, r, web):
                 raise ValueError("not a web address")
             return ok("opened" if app.open_app(url) else "")
         if name == "front":
-            # The page came in front (it loaded, or a-Shell came back): a window that shows it now, an edge pan
-            # SwiftUI made again.
+            # The page came in front (it loaded, or a-Shell came back): a window that shows it now.
             web.bridge.start(web.url())
             app.refresh_old_catalog()
-            # a-Shell came back in front: a link may have brought it (a-Shell logs it as it comes).
-            web.read_links(retry=True, window=True)
             return ok()
         if name == "window_shows":
             # A `baristore` run in another window: does that window show the page already (M8)?
@@ -903,11 +844,9 @@ def action(app, r, web):
             # The page came anew: a-Shell's history entries before it go (its swipe at the edge of the first, the
             # exit screen's, then goes to the terminal).
             web.bridge.start(web.url())
-            return ok("cleared" if web.bridge.clear_history() else "")
-        if name == "edge":
-            # WebKit's swipes at the screen's edges: the exit screen's at a tab's home, the page's elsewhere.
-            on = r.get("on") is True
-            return ok(("on" if on else "off") if web.bridge.edge(on) else "")
+            # Whether the bridge holds the page tells the page whether the edges are its own, before its first state.
+            cleared = web.bridge.clear_history()
+            return {"ok": True, "message": "cleared" if cleared else "", "bridge": web.bridge.state()}
         if name == "quit":
             quit_soon(web, app)
             return ok("bye")

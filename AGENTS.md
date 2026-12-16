@@ -141,23 +141,23 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   the page through the Objective-C runtime (ctypes, UIKit and WebKit on the main thread, each call timed). iOS
   keeps libobjc in the shared cache: it is opened, never looked for as a file (alpha.1 looked, so the bridge never
   started on the device). It hides a-Shell's navigator bar (S6; asked again when the size changes), clears
-  a-Shell's history entries before the page's as the page comes (WKBackForwardList's `_clear`, WebKit's own,
-  which keeps the current entry), turns WebKit's swipes off on a page over a tab's home, on the exit screen and
-  while something is open over the page, and back on at a tab's home (`edge`), shows a-Shell's terminal on Quit
-  (`hideWebView`), and puts it
-  all back when BariStore quits. A step that fails undoes what was done; the page then goes on without it.
+  a-Shell's history entries before the page's as the page comes (WKBackForwardList's `_clear`, which keeps the
+  current entry), turns WebKit's swipes off as it takes each web view (the edges are the page's), shows a-Shell's
+  terminal on Quit (`hideWebView`), takes links on an iPhone (S28), and puts it all back when BariStore quits
+  (a-Shell's link handler first). A step that fails undoes what was done; the page then goes on without it.
 - **The history** (owner after alpha.1): two entries of the page's, the exit screen's and the store's over it,
-  nothing more (pages are no entries: a picture of a page long gone, or none, is white). WebKit's swipe at the
-  screen's edge shows its stored picture of the entry swiped to: the exit screen's is taken each time the page
-  comes anew (`makeEntries`: the exit screen whole on the screen as the store's entry is pushed over it), so it
-  is there at once. At a tab's home the left edge is WebKit's and brings the exit screen; with the bridge's
-  `_clear` it is the first entry, whose left edge a-Shell takes to its terminal. Without the bridge a WebKit
-  swipe on a page closes that page and takes the store's entry again.
+  nothing more (pages are no entries: a picture of a page long gone, or none, is white). With the bridge's
+  `_clear` the exit screen's is the first entry, whose left edge a-Shell takes to its terminal, and `makeEntries`
+  draws nothing (the page's own swipe at a tab's home slides the store away, then goes back to it
+  quietly: `exitByEdge`). Without it WebKit's swipe is on and shows its stored picture of the entry swiped to,
+  the exit screen's taken as the page comes anew (`makeEntries`: it whole on the screen as the store's entry is
+  pushed over it); at a tab's home it brings the exit screen, on a page it closes it, the store's entry again.
 - **Every swipe toward the back goes back one page** (S5) on a page over a tab's home, from anywhere, the screen's
-  edges too (WebKit's are off there), however the page was opened (a tap, a link, a Shortcut): the page's own
+  edges too (WebKit's are off), however the page was opened (a tap, a link, a Shortcut): the page's own
   code (`nav.js`). It is told sideways once the finger moved 16 px, twice as far sideways as up or down; let go,
   it goes back past half the way, or past a tenth of it let go fast (owner after alpha.1: too easy before). At a
-  tab's home an in-page swipe does nothing. What moves sideways itself keeps its swipe (a source's row, the tab
+  tab's home one from the back side's edge slides the store away to the exit screen, any other does
+  nothing. What moves sideways itself keeps its swipe (a source's row, the tab
   bar, sliders, a row that scrolls sideways unless it is at its start); a source's handle drags only up or down.
   The finger moves a page frame by frame; the rest of the way, and a tap's push or back, is a Web Animation of
   its transform (drawn apart from the page's own work: smooth while the page draws), caught by a touch where it
@@ -169,10 +169,9 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   a-Shell's terminal comes back; hidden by a-Shell's own swipe, it quits too (`Web.quit_if_left`, told by the
   bridge, the web view out of its window, and by a request made while shown: the hidden page keeps polling, which
   kept alpha.2's command running; not for a reload or a-Shell going away). A swipe to the left from anywhere, the
-  right edge too (WebKit's swipes are off there: its forward swipe did nothing on the device), or Go back: the
-  store. A task that runs is said ("The task will be cancelled.") and
-  cancelled. Options › Quit BariStore goes to the same entry. Without the bridge it says how to go back to the
-  terminal.
+  right edge too (the page's own: WebKit's forward swipe did nothing on the device), or Go back: the store. A
+  task that runs is said ("The task will be cancelled.") and cancelled. Options › Quit BariStore goes to the same
+  entry. Without the bridge it says how to go back to the terminal.
 - **The one protection** (E17: every earlier white-page fix was taken out): a-Shell reloads the page each time it
   comes in front (`reloadFromOrigin`) and has no handler for a web process iOS ended. The page paints its
   background first (`index.html`), then draws at once what it kept for the session (`sessionStorage`: the tab,
@@ -235,10 +234,9 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   a question that names it; a link waits for the catalog before it asks (E5); apps that share the link's
   identifier, or sources that list it, are not guessed between: the question names each with its source (owner,
   LiveContainer + SideStore, Nuvio Enhanced); errors show on the page, never in the terminal (E7). On an iPhone a link's command
-  waits behind BariStore's: the bridge reads a-Shell's own log (OSLogStore) and opens the link at once, the
-  queued command then ends quietly (S28); its self-test is read back over 3 s and tried again at each return to
-  the front (5 at most), and the log is read every 0.5 s for 10 s after a return (alpha.2's links did not open on
-  the device; the log says why now). On an iPad a link opens a new window: the store brings its window in
+  waits behind BariStore's, so the bridge replaces a-Shell's `scene:openURLContexts:` while BariStore runs: it takes
+  a set of BariStore's links to the store at once (no command queued) and hands anything else to a-Shell's own
+  (S28; reading a-Shell's log never worked on the device, alpha.3). On an iPad a link opens a new window: the store brings its window in
   front and closes the new one when it can, else shows the link in the new one (S29).
 - **Add IPA** from Files or from a link (downloaded first, then shown).
 - **Certificates** (.p12 + .mobileprovision; named "certificates", not "enterprise"): beside an Apple ID or
@@ -288,8 +286,8 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   edge pan that posts `hideWebView` only where the page cannot go back, reloads the page from its origin every
   time a-Shell comes in front, has no handler for an ended web process, and its navigation delegate no didFail
   (a failed reload leaves the old page). `showWebView` is one global; `hideWebView` hides every window's browser
-  (M19). On an iPhone, `ashell://` links queue behind the window's running command; on an iPad they open a new
-  window. a-Shell NSLogs every link it opens ("We received an URL in openURLContexts").
+  (M19). On an iPhone, `ashell://` links queue behind the window's running command (its scene delegate's
+  `scene:openURLContexts:`); on an iPad they open a new window.
 - `isForeground` from a Python thread always answers 0: after `openurl`, the page's beacon on going hidden says
   that the other app opened. Its web view drops requests it no longer needs: ignore BrokenPipeError and
   ConnectionResetError in the server. On an iPhone a video's `play()` opens the full-screen player unless Picture
@@ -335,6 +333,8 @@ were taken as they are). Untested on device. What it decided, beside what is abo
 - 1.5.0-alpha.3 (2026-12-16), after the owner's device test of alpha.2: the off-Wi-Fi flow above, the exit
   screen's half-circles and right edge, a new run at Featured, links read more surely, Quit by a-Shell's swipe
   ends the command, app pages smooth, BariStore's logo on Options, issue 63's App ID label.
+- 1.5.0-alpha.4 (same day; alpha.3's device log: OSLogStore never read its own line back, 4 s a look): links
+  from a-Shell's own handler, WebKit's swipes off for good (no flash of the exit screen, no late one), a quieter log.
 - `hideWebView` takes every window back to its terminal; accepted until a way that closes BariStore's window
   alone is found (S20, M19).
 - The page is plain files with no build step (S18, M12).

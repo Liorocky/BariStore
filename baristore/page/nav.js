@@ -152,13 +152,16 @@ const OPEN = {};
  *  one under, `width()`: gone). A finger moves it frame by frame; let go, or opened or closed by a tap, WebKit
  *  takes it the rest of the way (a Web Animation of its transform, drawn apart from the page's own work: smooth
  *  while the page draws, owner after alpha.1), and a touch catches it again wherever it is. Kinds: push and back
- *  (pages), exit (the store over the exit screen), close (the exit screen going). */
+ *  (pages), exit (the store over the exit screen), close (the exit screen going). `dir`: the way it goes out, a
+ *  page's toward the back side; the exit screen's to the right, as a-Shell's swipe at the screen's edge, and the
+ *  store's from a tab's home toward the back side, where the finger started. */
 let slide = null;
 const width = () => views().clientWidth || innerWidth;
-function startSlide(kind, top, under, from, to, then) {
+function startSlide(kind, top, under, from, to, then, dir = kind === "exit" || kind === "close" ? 1 : sign()) {
   finishSlide();
-  slide = { kind, top, under, x: from, v: 0, to, then, w: kind === "exit" || kind === "close" ? innerWidth : width(), frame: 0, anims: null };
+  slide = { kind, top, under, x: from, v: 0, to, then, dir, w: kind === "exit" || kind === "close" ? innerWidth : width(), frame: 0, anims: null };
   top.classList.add("moving");
+  top.classList.toggle("west", dir < 0);
   if (under) { if (under.hidden) showLayer(under); under.classList.add("under"); }
   document.body.classList.add("sliding");
   // Between a tab's home and a page over it, the tab bar comes and goes with the page.
@@ -169,14 +172,11 @@ function startSlide(kind, top, under, from, to, then) {
 /** Where each moving part is with the top layer `x` out: the one under comes in from a third of the way, a little
  *  darker; the tab bar comes back with a tab's home (it is a tab's home's only). */
 function poses(x) {
-  const d = slide, k = x / d.w, s = slideSign(d);
+  const d = slide, k = x / d.w, s = d.dir;
   return { top: `translate3d(${s * x}px,0,0)`, under: `translate3d(${s * (x - d.w) * 0.3}px,0,0)`, shade: String((1 - k) * 0.12),
     tabs: String(k), tabsUp: `translate3d(0,${(1 - k) * 24}px,0)`,
     half: `scale(${1 + 0.22 * (d.kind === "close" ? k : 1 - k)})` };
 }
-/** The way a slide goes out: a page's toward the back side; the exit screen's to the right in every language, as
- *  WebKit's and a-Shell's swipes at the screen's edges. */
-const slideSign = (d) => d.kind === "exit" || d.kind === "close" ? 1 : sign();
 /** The moving parts: [element, {its style property: its pose}]. */
 function slideParts() {
   const d = slide, out = [[d.top, { transform: "top" }]];
@@ -225,7 +225,7 @@ function holdSlide() {
   if (!d) return;
   if (d.frame) { cancelAnimationFrame(d.frame); d.frame = 0; }
   if (!d.anims) return;
-  const x = new DOMMatrixReadOnly(getComputedStyle(d.top).transform).m41 * sign();
+  const x = new DOMMatrixReadOnly(getComputedStyle(d.top).transform).m41 * d.dir;
   for (const a of d.anims) a.cancel();
   d.anims = null;
   d.x = Math.max(0, Math.min(d.w, x));
@@ -244,7 +244,7 @@ function finishSlide() {
 function endSlide() {
   const d = slide;
   slide = null;
-  d.top.classList.remove("moving");
+  d.top.classList.remove("moving", "west");
   d.top.style.transform = "";
   if (d.under) {
     d.under.classList.remove("under");
@@ -263,15 +263,16 @@ function endSlide() {
 }
 
 // ---------------------------------------------------------------- swipes
-/** A swipe toward the back side, from anywhere on a page over a tab's home, goes back a page. At a tab's home it
- *  does nothing: the exit screen comes from the screen's edge alone, WebKit's own swipe (below). On the exit
+/** A swipe toward the back side, from anywhere on a page over a tab's home, goes back a page. At a tab's home one
+ *  that starts at the back side's edge slides the store away over the exit screen (with the bridge: WebKit's swipes
+ *  are off, `S.bridge.edges`); any other does nothing. On the exit
  *  screen one toward the back side quits, one the other way goes back to the store. A swipe is told sideways once
  *  the finger moved 16 px, twice as far sideways as up or down (owner after alpha.1: a finger a little off went
  *  back a page); up or down is the page's scroll. What moves sideways itself (an open source's row, the tab bar,
  *  sliders, a field being typed in) keeps its swipe; a row that scrolls sideways (screenshots, a shelf, chips)
  *  keeps it unless it is at its start and the swipe goes toward the back. A touch that starts at the screen's
- *  edges is WebKit's, unless the bridge turned WebKit's swipes off (a page over a tab's home: `syncEdge`); then it
- *  is the page's, whatever is under it. Nothing moves while an alert, a menu, a question, a task's square,
+ *  edges is WebKit's, unless the bridge turned WebKit's swipes off; then it is the page's, whatever is under it
+ *  (without the bridge, WebKit's swipe at a tab's home brings the exit screen: the history, below). Nothing moves while an alert, a menu, a question, a task's square,
  *  pairing or the screenshots are open (owner, S10): they close with their buttons. */
 const OWN_SWIPE = "#tabs, .swipe.open, input[type=range]";
 const SCROLLERS = ".carousel, .shelf, .shots, .chiprow, .sctabs, .sccards";
@@ -287,12 +288,12 @@ document.addEventListener("touchstart", (e) => {
   if (e.touches.length !== 1 || !S || !booted || blocked()) return;
   const t = e.touches[0], from = sign() > 0 ? t.clientX : innerWidth - t.clientX;
   const edge = from < EDGE || innerWidth - from < EDGE;
-  if (edge && !edgeOff) return;
+  if (edge && !S.bridge?.edges) return;
   // The exit screen's physical left edge is a-Shell's own pan to the terminal; its right edge is the page's.
   if (exitOpen && t.clientX < EDGE) return;
   const el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
   if (!edge && (el?.closest(OWN_SWIPE) || (typable(el) && el === document.activeElement))) return;
-  touch = { x0: t.clientX, y0: t.clientY, mode: "", caught: null, samples: [], start: 0, scroller: edge ? null : el?.closest(SCROLLERS) };
+  touch = { x0: t.clientX, y0: t.clientY, back: from < EDGE, mode: "", caught: null, samples: [], start: 0, scroller: edge ? null : el?.closest(SCROLLERS) };
   // A slide on its way out ends at once, and this swipe is the next one's (ten quick swipes go back ten pages); one
   // on its way in (a page opening, a swipe let go short) is caught where it is.
   if (slide?.anims) {
@@ -328,7 +329,7 @@ document.addEventListener("touchmove", (e) => {
   e.preventDefault();
   const d = slide;
   if (!d) return;
-  if (dx) dx = (t.clientX - g.x0) * slideSign(d);
+  if (dx) dx = (t.clientX - g.x0) * d.dir;
   d.x = Math.max(0, Math.min(d.w, g.start + dx));
   g.samples.push([performance.now(), d.x]);
   if (g.samples.length > 6) g.samples.shift();
@@ -348,7 +349,15 @@ function pickSwipe(dx) {
     touch.start = innerWidth;
     return "exit";
   }
-  if (dx < 0 || stack().length < 2) return "";
+  if (dx < 0) return "";
+  if (stack().length < 2) {
+    // A tab's home, from the back side's edge: the store slides away over the exit screen, drawn live under it.
+    if (!touch.back || !S.bridge?.edges) return "";
+    drawExit();
+    startSlide("exit", $("#app"), $("#exit"), 0, null, (out) => { if (out) exitByEdge(); }, sign());
+    touch.start = 0;
+    return "exit";
+  }
   const under = drawUnder();
   startSlide("back", topLayer(), under, 0, null, (done) => { if (done) popNow(); });
   touch.start = 0;
@@ -375,26 +384,12 @@ document.addEventListener("touchend", endTouch, true);
 document.addEventListener("touchcancel", endTouch, true);
 // The tap a swipe ends with is no tap, nor one that caught a slide.
 document.addEventListener("click", (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
-/** WebKit's swipes at the screen's edges bring the exit screen: on at a tab's home alone. On a page over a tab's
- *  home, while something is open over the page and on the exit screen itself (owner after alpha.2: a swipe from the
- *  right edge did nothing there, WebKit's forward swipe did not come) the bridge turns them off and the edge is the
- *  page's (`edgeOff`: once BariStore said so); on the exit screen the screen's left edge is a-Shell's own pan to the
- *  terminal, which is not WebKit's. Without the bridge they stay on (the history then takes the page back: below).
- *  Asked of BariStore only when it changes. */
-let edgeWant = null, edgeOff = false;
-function syncEdge() {
-  if (!S?.bridge?.on || closed || !booted) return;
-  const off = exitOpen || stack().length > 1 || !!overlayParts();
-  if (off === edgeWant) return;
-  edgeWant = off;
-  act("edge", { on: !off }, false).then((j) => { if (edgeWant === off) edgeOff = j.message === "off"; });
-}
-
 // ---------------------------------------------------------------- the exit screen
-/** Behind the store at a tab's home (owner after alpha.1): "Are you sure…?", with no buttons. Its back side's edge
- *  has a red half-circle, Quit, its arrow pointing in; the other edge a green one, Go back. A swipe toward the back side, from the edge
- *  (a-Shell's own: the exit screen is the page's first entry) or anywhere, or a tap on Quit: BariStore quits and
- *  a-Shell's terminal comes back. The other way, or Go back: the store. A task that runs is cancelled by it, and
+/** Behind the store at a tab's home (owner after alpha.1): "Are you sure…?", with no buttons. It comes from a swipe
+ *  at the back side's edge (the page's own with the bridge; WebKit's without it) or Options › Quit BariStore. Its
+ *  left edge has a red half-circle, Quit, its arrow pointing in; the right one a green one, Go back. A swipe toward
+ *  the back side, from the edge (a-Shell's own: the exit screen is the page's first entry) or anywhere, or a tap on
+ *  Quit: BariStore quits and a-Shell's terminal comes back. The other way, or Go back: the store. A task that runs is cancelled by it, and
  *  it says so. */
 let exitOpen = false, closed = false;
 function drawExit() {
@@ -451,23 +446,26 @@ async function quitStore() {
 
 // ---------------------------------------------------------------- the history
 /** The history holds two entries of the page's, the exit screen's and the store's over it, and no more (the
- *  bridge takes away a-Shell's before them: its swipe at the first entry's edge goes to the terminal). Each comes
- *  with WebKit's picture of it, which its swipe at the edge shows: the exit screen's is taken as the page leaves
- *  it with the exit screen whole on the screen, each time the page comes anew (a run, a link, a reload of a-Shell's:
- *  `makeEntries`), so it is there at once and never white. Pages are not entries (a picture of a page long gone,
- *  or none: white). */
+ *  bridge takes away a-Shell's before them: its swipe at the first entry's edge goes to the terminal). With the
+ *  bridge WebKit's swipes are off: the entries are made without drawing the exit screen, and the swipe at a tab's
+ *  home is the page's own (`exitByEdge`). Without it each comes with WebKit's picture of it, which its swipe at the
+ *  edge shows: the exit screen's is taken as the page leaves it with the exit screen whole on the screen, each time
+ *  the page comes anew (a run, a link, a reload of a-Shell's: `makeEntries`), so it is there at once and never
+ *  white. Pages are not entries (a picture of a page long gone, or none: white). */
 const painted = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 60))));
 async function makeEntries() {
   const st = history.state?.bs;
   // Loaded again on the exit screen, or over it (a-Shell came back in front): as it was (`restoreNav`).
   if (st === "store" || st === "exit" && exitOpen) return;
-  drawExit();
-  document.body.classList.add("exiting");
-  if (st !== "exit") {
-    await act("history", {}, false);
-    history.replaceState({ bs: "exit" }, "");
+  // The bridge says whether the edges are the page's own (WebKit takes no picture then: nothing is drawn).
+  let own = !!S?.bridge?.edges;
+  if (st !== "exit") own = !!(await act("history", {}, false)).bridge?.edges;
+  if (!own) {
+    drawExit();
+    document.body.classList.add("exiting");
   }
-  await painted();
+  if (st !== "exit") history.replaceState({ bs: "exit" }, "");
+  if (!own) await painted();
   if (st === "exit") {
     // The exit screen of a run that quit (it forgot its pages): the store's entry after it is this run's.
     await new Promise((ok) => { addEventListener("popstate", ok, { once: true }); history.forward(); setTimeout(ok, 400); });
@@ -476,7 +474,7 @@ async function makeEntries() {
   document.body.classList.remove("exiting");
 }
 /** To the store's entry from the exit screen's (shown whole: WebKit takes its picture as it leaves it). */
-let wantStore = false, wantExit = false;
+let wantStore = false, wantExit = false, wantBack = false;
 function toStoreEntry() {
   wantStore = true;
   history.forward();
@@ -496,10 +494,24 @@ function toExitEntry() {
   wantExit = true;
   history.back();
 }
+/** The store slid away at a tab's home (the page's own swipe): the exit screen is shown, and the history goes to its
+ *  entry quietly (`popstate` draws nothing then). */
+function exitByEdge() {
+  showExit();
+  if (history.state?.bs !== "store") return;
+  wantBack = true;
+  history.back();
+}
 addEventListener("popstate", async (e) => {
   if (!booted || closed) return;
   const st = e.state?.bs;
   if (st === "store") { atStore(); return; }
+  if (st === "exit" && wantBack) {
+    // Where `exitByEdge` went; the store was swiped back to before it got here: the store's entry again.
+    wantBack = false;
+    if (!exitOpen) toStoreEntry();
+    return;
+  }
   if (st !== "exit" || exitOpen) return;
   const ours = wantExit;
   wantExit = false;

@@ -4,15 +4,17 @@ message a method. What it changes, it puts back; a step that fails leaves
 nothing changed; off a device it does nothing."""
 
 import contextlib
+import ctypes
 import os
+import queue
 import sys
-import time
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402,F401
-from baristore import bridge  # noqa: E402
+from baristore import bridge, links, log as log_mod  # noqa: E402
 from baristore.bridge import Bridge, Missing  # noqa: E402
 
 
@@ -142,9 +144,11 @@ class FakeRuntime:
 
     def __init__(self):
         self.app, self.center = App(), Center()
-        self.lines = []             # (when, line) of the process's log
-        self.has_log = True
         self.stuck = False
+        self.has_method = True
+        self.method_ = Obj(imp=ORIGINAL)    # a-Shell's scene:openURLContexts:, its implementation's address
+        self.imps = {ORIGINAL: lambda *args: self.original_calls.append(args)}
+        self.original_calls = []
         self.classes = {
             "UIApplication": Obj(sharedApplication=lambda: self.app),
             "NSPredicate": Obj(predicateWithFormat_=lambda f: Predicate(f.value)),
@@ -189,14 +193,40 @@ class FakeRuntime:
         answer = self.send(obj, name, *[v for _, v in args])
         return answer if ret is not None else None
 
-    def nslog(self, text):
-        self.lines.append((time.time(), text))
+    def class_of(self, obj):
+        return "SceneDelegate"
 
-    def log_store(self):
-        return Obj().retain() if self.has_log else None
+    def method(self, cls, name):
+        return self.method_ if self.has_method and name == "scene:openURLContexts:" else None
 
-    def log_lines(self, store, since, word):
-        return [(at, m) for at, m in self.lines if at >= since and word in m]
+    def imp(self, method):
+        return method.imp
+
+    def set_imp(self, method, address):
+        method.imp = address
+
+    def make_imp(self, function):
+        address = max(self.imps) + 1
+        self.imps[address] = function
+        return function, address
+
+    def imp_caller(self, address):
+        return self.imps[address]
+
+    def native(self, *contexts):
+        """a-Shell's main thread calling the scene delegate's current implementation."""
+        self.imps[self.method_.imp]("this", "cmd", "scene", list(contexts))
+
+
+ORIGINAL = 1
+
+
+def context(url):
+    def absolute_string():
+        if isinstance(url, Exception):
+            raise url
+        return Text(url)
+    return Obj(URL=lambda: Obj(absoluteString=absolute_string))
 
 
 URL = "http://127.0.0.1:50000/" + "a" * 32 + "/"
@@ -217,21 +247,20 @@ class BridgeTest(unittest.TestCase):
 
     def test_on_then_all_put_back(self):
         self.assertTrue(self.b.start(URL))
-        self.assertTrue(self.wv.swipes)                 # WebKit's swipes stay as they are (owner after alpha.1)
+        self.assertFalse(self.wv.swipes)                # the edges are the page's own swipe, everywhere
         self.assertTrue(self.nav.hidden)
-        self.assertEqual(self.b.state(), {"on": True, "bar": True, "links": False})
+        self.assertEqual(self.b.state(), {"on": True, "bar": True, "edges": True, "links": False})
         self.assertFalse(changed(self.terminal))        # a window that shows another page is left as it is
         self.assertTrue(self.b.start(URL))              # asked again: nothing more
-        self.assertTrue(self.b.edge(False))             # a page over a tab's home: the edge is the page's
         self.assertFalse(self.wv.swipes)
         self.b.stop(to_terminal=True)
+        self.assertTrue(self.wv.swipes)                 # put back
         self.assertFalse(changed(self.wv))
         self.assertEqual(self.rt.center.posted, ["hideWebView"])
         self.assertEqual([self.wv.retained, self.nav.retained], [0, 0])
         self.assertEqual(self.b.state()["on"], False)
         self.b.stop()                                   # twice: nothing more
         self.assertEqual(self.rt.center.posted, ["hideWebView"])
-        self.assertFalse(self.b.edge(True))             # off: nothing
 
     def test_not_shown_yet_asked_again(self):
         self.wv.url = ""
@@ -250,6 +279,19 @@ class BridgeTest(unittest.TestCase):
         self.assertFalse(self.b.start(URL))             # given up: the page goes on with the web alone
         self.assertFalse(self.b.state()["on"])
         self.assertFalse(changed(self.wv))
+
+    def test_swipes_that_cannot_be_turned_off_give_up(self):
+        class Stubborn(WebView):
+            def setAllowsBackForwardNavigationGestures_(self, on):
+                raise Missing("no such setter")
+        stubborn = Stubborn(URL, self.nav)
+        self.rt.app.scenes = [Scene("w1", stubborn)]
+        self.assertFalse(self.b.start(URL))
+        self.assertFalse(self.b.state()["on"])
+        self.assertFalse(self.nav.hidden)
+        self.assertEqual(stubborn.retained, 0)
+        self.assertTrue(self.b.given_up)
+        self.assertFalse(self.b.start(URL))
 
     def test_history_before_the_page_cleared(self):
         self.assertFalse(self.b.clear_history())        # not on yet
@@ -278,12 +320,9 @@ class BridgeTest(unittest.TestCase):
         other = WebView(URL, Nav())
         self.rt.app.scenes.append(Scene("w3", other))
         self.assertTrue(self.b.start(URL))
-        self.assertTrue(self.b.edge(False))
         self.assertFalse(self.wv.swipes or other.swipes)
-        self.assertTrue(self.b.edge(True))
-        self.assertTrue(self.wv.swipes and other.swipes)
-        self.b.edge(False)
         self.b.stop()
+        self.assertTrue(self.wv.swipes and other.swipes)
         self.assertFalse(changed(self.wv) or changed(other))
 
     def test_bar_hidden_again_a_few_times_at_most(self):
@@ -301,7 +340,7 @@ class BridgeTest(unittest.TestCase):
     def test_no_bar_found(self):
         self.wv.up = None
         self.assertTrue(self.b.start(URL))
-        self.assertEqual(self.b.state(), {"on": True, "bar": False, "links": False})
+        self.assertEqual(self.b.state(), {"on": True, "bar": False, "edges": True, "links": False})
 
     def test_shown_reload_and_windows(self):
         self.assertFalse(self.b.shown())
@@ -335,65 +374,143 @@ class BridgeTest(unittest.TestCase):
         self.assertFalse(Bridge(None).ipad())
         self.assertEqual(Bridge(None).windows(), [])
 
-    def test_links_read_each_once(self):
-        self.assertTrue(self.b.watch_links())
+    def catch(self, wants=lambda: True):
+        got = queue.Queue()
+        self.assertTrue(self.b.catch_links(got.put, wants))
+        return got
+
+    def test_links_taken_from_a_shells_handler(self):
+        got = self.catch()
         self.assertTrue(self.b.state()["links"])
-        now = time.time()
-        self.rt.lines.append((now + 1, "We received an URL in openURLContexts: ashell://baristore%20open%20x"))
-        self.assertEqual([m for _, m in self.b.links()], ["We received an URL in openURLContexts: ashell://baristore%20open%20x"])
-        self.assertEqual(self.b.links(), [])
-        self.rt.lines.append((now + 2, "We received an URL in openURLContexts: ashell://baristore%20open%20y"))
-        self.assertEqual(len(self.b.links()), 1)
+        self.assertNotEqual(self.rt.method_.imp, ORIGINAL)
+        one, two = "ashell://baristore%20open%20app%20a.b", "ashellmini://baristore%20open%20source.aHR0cHM6Ly9hLmIv"
+        self.rt.native(context(one), context(two))
+        self.assertEqual([got.get(timeout=5), got.get(timeout=5)],
+                         [links.read(["app", "a.b"]), links.read(["source.aHR0cHM6Ly9hLmIv"])])
+        self.assertEqual(self.rt.original_calls, [])    # no command is queued
+        self.b.stop()
 
-    def test_the_test_line_read_back_late(self):
-        # The unified log takes a line in asynchronously: the mark shows up at the fourth look.
-        self.b.read_delay = 0
-        looks = []
-        late = self.rt.log_lines
+    def test_what_is_not_baristores_goes_to_a_shell(self):
+        got = self.catch()
+        other, mine = context("ashell://ls%20-l"), context("ashell://baristore%20open%20app%20a.b")
+        sets = [[other], [mine, other], [], [context("ashell://baristore%20open%20app%20%27x")],
+                [context(ValueError("no URL"))], [context("")]]
+        for contexts in sets:
+            self.rt.original_calls.clear()
+            self.rt.native(*contexts)
+            self.assertEqual(self.rt.original_calls, [("this", "cmd", "scene", contexts)], contexts)
+        self.assertTrue(got.empty())
+        self.b.stop()
 
-        def log_lines(store, since, word):
-            looks.append(word)
-            return late(store, since, word) if len(looks) >= 4 else []
-        self.rt.log_lines = log_lines
-        self.assertTrue(self.b.watch_links())
-        self.assertEqual(len(looks), 4)
-        self.assertTrue(self.b.state()["links"])
-        self.assertTrue(self.b.watch_links())           # works already: no second test
-        self.assertEqual(len(looks), 4)
+    def test_a_store_that_quits_leaves_links_to_a_shell(self):
+        quitting = []
+        got = self.catch(lambda: not quitting)
+        quitting.append(1)
+        mine = context("ashell://baristore%20open%20app%20a.b")
+        self.rt.native(mine)
+        self.assertEqual(self.rt.original_calls, [("this", "cmd", "scene", [mine])])
+        self.assertTrue(got.empty())
+        self.b.stop()
 
-    def test_the_test_line_never_read_back_says_how_long(self):
-        from baristore import log as log_mod
-        self.b.read_delay, self.b.read_tries = 0, 3
-        self.rt.log_lines = lambda store, since, word: []
-        self.assertFalse(self.b.watch_links())
-        self.assertIn("not read back in 3 looks", "\n".join(log_mod.recent()))
+    def test_a_handler_that_raises_calls_a_shells_once(self):
+        def wants():
+            raise RuntimeError("odd")
+        self.catch(wants)
+        self.rt.native(context("ashell://baristore%20open%20app%20a.b"))
+        self.assertEqual(len(self.rt.original_calls), 1)
+        self.b.stop()
+
+    def test_the_link_logged_by_kind_only(self):
+        got = self.catch()
+        self.rt.native(context("ashell://baristore%20open%20source%20https://secret.example/x?token=1"))
+        got.get(timeout=5)
+        text = "\n".join(log_mod.recent())
+        self.assertIn("a link came while BariStore runs (source)", text)
+        self.assertNotIn("secret.example", text)
+        self.b.stop()
+
+    def test_a_link_the_store_fails_on_is_logged(self):
+        def take(link):
+            raise ValueError("secret")
+        done = threading.Event()
+        self.assertTrue(self.b.catch_links(lambda link: (done.set(), take(link)), lambda: True))
+        self.rt.native(context("ashell://baristore%20open%20app%20a.b"))
+        self.assertTrue(done.wait(5))
+        self.b.stop()
+        self.assertIn("a link could not be opened (ValueError)", "\n".join(log_mod.recent()))
+
+    def test_stop_puts_a_shells_handler_back_once_whatever_is_there(self):
+        self.catch()
+        self.b.stop()
+        self.assertEqual(self.rt.method_.imp, ORIGINAL)
         self.assertFalse(self.b.state()["links"])
-        self.rt.log_lines = type(self.rt).log_lines.__get__(self.rt)
-        self.assertTrue(self.b.watch_links())           # a later test works
+        self.rt.method_.imp = 99
+        self.b.stop()                                   # twice: nothing more
+        self.assertEqual(self.rt.method_.imp, 99)
+        self.rt.method_.imp = ORIGINAL
+        self.catch()
+        self.rt.method_.imp = 98                        # ours as the runtime gives it, told apart or not
+        self.b.stop()
+        self.assertEqual(self.rt.method_.imp, ORIGINAL)
+
+    def test_stop_puts_it_back_whatever_else_fails(self):
+        self.assertTrue(self.b.start(URL))
+        self.catch()
+        self.rt.stuck = True
+        self.rt.pool = None                             # the rest of stop fails
+        self.b.stop(to_terminal=True)
+        self.assertEqual(self.rt.method_.imp, ORIGINAL)
+
+    def test_no_links_on_an_ipad_or_where_it_cannot_be(self):
+        self.rt.model = "iPad"
+        self.assertFalse(self.b.catch_links(lambda link: None, lambda: True))
+        self.assertEqual(self.rt.method_.imp, ORIGINAL)
+        self.rt.model = "iPhone"
+        for fail in ("method", "delegate", "make"):
+            self.rt = self.b.rt = FakeRuntime()
+            self.rt.app.scenes = [Scene("w1", self.wv)]
+            if fail == "method":
+                self.rt.has_method = False
+            elif fail == "delegate":
+                self.rt.app.scenes = []
+            else:
+                self.rt.make_imp = lambda function: 1 / 0
+            before = len("\n".join(log_mod.recent()).split("links are not taken from a-Shell's handler")) - 1
+            self.assertFalse(self.b.catch_links(lambda link: None, lambda: True), fail)
+            after = len("\n".join(log_mod.recent()).split("links are not taken from a-Shell's handler")) - 1
+            self.assertEqual((after - before, self.rt.method_.imp, self.b.state()["links"]), (1, ORIGINAL, False), fail)
+
+    def test_a_real_callback_runs_from_another_thread(self):
+        # What a-Shell's main thread does: call the address as native code, through the prototype.
+        ran, args = threading.Event(), []
+
+        def function(this, cmd, scene, contexts):
+            args.append((this, cmd, scene, contexts))
+            ran.set()
+        callback = bridge._imp(function)
+        address = ctypes.cast(callback, ctypes.c_void_p).value
+        result = []
+        native = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(address)
+        t = threading.Thread(target=lambda: result.append(native(1, 2, 3, 4)))
+        t.start()
+        t.join(5)
+        self.assertTrue(ran.is_set() and not t.is_alive())
+        self.assertEqual((args, result), ([(1, 2, 3, 4)], [None]))
 
     def test_shown_is_none_when_it_cannot_tell(self):
         self.assertTrue(self.b.start(URL))
         self.rt.stuck = True
         self.assertIsNone(self.b.shown())
 
-    def test_no_log(self):
-        self.rt.has_log = False
-        self.assertFalse(self.b.watch_links())
-        self.assertEqual(self.b.links(), [])
-        self.rt.has_log = True
-        self.rt.nslog = lambda text: None               # written, never read back
-        self.assertFalse(self.b.watch_links())
-        self.assertFalse(self.b.state()["links"])
-
     def test_off_a_device(self):
         b = Bridge.make()
         self.assertIsNone(b.rt)
         self.assertFalse(b.start(URL))
-        self.assertFalse(b.hide_bar() or b.reload() or b.shown() or b.window_shows("w1", URL) or b.watch_links()
-                         or b.edge(False) or b.clear_history())
+        self.assertFalse(b.hide_bar() or b.reload() or b.shown() or b.window_shows("w1", URL) or b.catch_links(None, None)
+                         or b.clear_history())
         self.assertFalse(b.to_window("w1", "w2"))
         b.stop(to_terminal=True)
-        self.assertEqual(b.state(), {"on": False, "bar": False, "links": False})
+        self.assertEqual(b.state(), {"on": False, "bar": False, "edges": False, "links": False})
         self.assertEqual(bridge.context(), "")
 
 

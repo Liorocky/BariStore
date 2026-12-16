@@ -59,6 +59,16 @@ class Web(unittest.TestCase):
                                headers={"Content-Type": "application/json"})
         return json.loads(data)
 
+    def test_the_log_keeps_to_what_changes_something(self):
+        said = []
+        real, web.log = web.log, said.append
+        self.addCleanup(lambda: setattr(web, "log", real))
+        for name in ("check", "cache_size", "front", "history", "bridge_bar", "catalog_refresh", "dismiss", "answer"):
+            self.action(action=name)
+        self.assertEqual([x for x in said if x.startswith("page:")], [])
+        self.action(action="source_off", url="https://example.invalid/a.json", off=True)
+        self.assertIn("page: source_off", said)
+
     def test_key_and_host(self):
         r, data = self.request("GET", "/%s/" % KEY)
         self.assertEqual(r.status, 200)
@@ -224,7 +234,7 @@ class Web(unittest.TestCase):
     def test_a_link_to_the_running_store(self):
         """`baristore open …` while a store runs: the page shows the link, in the command's own window when no
         other shows the page (an iPad's new window), and the command says where it opened."""
-        from baristore import bridge as bridge_mod, links, main
+        from baristore import bridge as bridge_mod, main
         said, shown = [], []
         saved = main.say, main.show_page, bridge_mod.context
         main.say, main.show_page = said.append, shown.append
@@ -247,7 +257,6 @@ class Web(unittest.TestCase):
         self.assertEqual(self.app.snapshot()["link"]["error"], "This is not an app's identifier: a/b.")
         self.action(action="link_done", id=self.app.snapshot()["link"]["id"])
         self.assertIsNone(self.app.snapshot()["link"])
-        self.assertFalse(links.taken(links.read(["thing"])))
 
     def test_livecontainer_without_the_device(self):
         # Off Wi-Fi or without LocalDevVPN LiveContainer's sources cannot be
@@ -550,7 +559,7 @@ class Web(unittest.TestCase):
                 return True
 
             def state(self):
-                return {"on": True, "bar": True, "links": False}
+                return {"on": True, "bar": True, "edges": True, "links": False}
 
             def hide_bar(self):
                 self.calls.append(("bar",))
@@ -569,18 +578,10 @@ class Web(unittest.TestCase):
                 self.calls.append(("history",))
                 return True
 
-            def edge(self, on):
-                self.calls.append(("edge", on))
-                return True
-
             def shown(self):
                 return self.terminal_away
 
             terminal_away = True
-
-            def watch_links(self):
-                self.calls.append(("watch",))
-                return False        # a-Shell's log cannot be read: links wait for BariStore to close
         saved, b = self.web.bridge, Bridge()
         web_url = self.web.url()
         self.web.bridge = b
@@ -588,17 +589,16 @@ class Web(unittest.TestCase):
             self.request("GET", "/%s/" % KEY)
             self.assertEqual(b.calls, [("start", web_url)])
             _, data = self.request("GET", "/%s/api/state" % KEY)
-            self.assertEqual(json.loads(data)["bridge"], {"on": True, "bar": True, "links": False})
+            self.assertEqual(json.loads(data)["bridge"], {"on": True, "bar": True, "edges": True, "links": False})
             self.assertTrue(self.action(action="front")["ok"])
             self.assertEqual(self.action(action="bridge_bar")["message"], "hidden")
-            self.assertEqual(b.calls[1:], [("start", web_url), ("watch",), ("bar",)])
+            self.assertEqual(b.calls[1:], [("start", web_url), ("bar",)])
             self.assertEqual(self.action(action="window_shows", window="w1")["message"], "yes")
             self.assertEqual(self.action(action="window_shows", window="w2")["message"], "")
-            # The page comes anew: a-Shell's entries before it go; WebKit's swipes off on a page, on at its home.
-            self.assertEqual(self.action(action="history")["message"], "cleared")
-            self.assertEqual(self.action(action="edge", on=False)["message"], "off")
-            self.assertEqual(self.action(action="edge", on=True)["message"], "on")
-            self.assertEqual(b.calls[-4:], [("start", web_url), ("history",), ("edge", False), ("edge", True)])
+            # The page comes anew: a-Shell's entries before it go, and it is told whether the edges are its own.
+            got = self.action(action="history")
+            self.assertEqual((got["message"], got["bridge"]["edges"]), ("cleared", True))
+            self.assertEqual(b.calls[-2:], [("start", web_url), ("history",)])
             # The exit screen hidden: a reload (the page asks again) or a-Shell going away (its window keeps the
             # web view) does not quit; the terminal in front of it does.
             self.quit.clear()
@@ -756,7 +756,7 @@ class Web(unittest.TestCase):
                 return True
 
             def ipad(self):
-                return True         # no log read: an iPad's links come in windows of their own
+                return True         # nothing caught: an iPad's links come in windows of their own
         now = time.time()
         b = Bridge()
         self.assertEqual(self.watch_through([0.5, 0.06, 0.06], lambda w: True, asked=now, bridge=b)[1], [])

@@ -319,9 +319,8 @@ LiveContainer + SideStore, Nuvio and Nuvio Enhanced) or several sources list it,
 its source, and the one tapped opens.
 
 On an iPhone a-Shell runs a link's command only after the command running in that window (BariStore itself).
-a-Shell writes every link it opens to its own log first, which the running store reads (OSLogStore, the bridge),
-so the link opens at once and its command ends quietly when it comes; without the bridge it opens once BariStore
-is quit. On an iPad a link opens a new window: the store brings its own window in front, shows the link there and
+While BariStore runs, the bridge takes the link from a-Shell's own handler (put back as BariStore quits), so the
+link opens at once and no command is queued; without the bridge it opens once BariStore is quit. On an iPad a link opens a new window: the store brings its own window in front, shows the link there and
 closes the new one. The `test` branch alone has a page of test links, `docs/dev/links.html`.
 
 ## JIT

@@ -354,7 +354,6 @@ function overlayParts() {
   return null;
 }
 function renderOverlay() {
-  syncEdge();
   // The exit screen is over all of it (a task's square too: it says the task would be cancelled).
   const box = $("#ovl"), p = exitOpen || closed ? null : overlayParts();
   let el = box.firstElementChild;

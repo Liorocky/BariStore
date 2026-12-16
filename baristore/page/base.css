@@ -82,7 +82,7 @@ body.bare .pg > .pbar { max-width: 548px; margin: 0 auto; }
 .moving { will-change: transform; }
 .pg.moving::before, #app.moving::before, #exit.moving::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 14px;
   background: linear-gradient(to left, rgba(0,0,0,.1), transparent); pointer-events: none; }
-[dir="rtl"] .pg.moving::before { right: auto; left: 100%;
+.pg.moving.west::before, #app.moving.west::before { right: auto; left: 100%;
   background: linear-gradient(to right, rgba(0,0,0,.1), transparent); }
 body.sliding .pg, body.sliding #views { pointer-events: none; }
 .pg.tabin { animation: tabin .26s ease-out backwards; }

@@ -1,16 +1,15 @@
 """The a-Shell bridge (1.5.0, the owner's S1): BariStore runs inside a-Shell's
 own process, so Python reaches the web view that shows the page, while
 BariStore runs, and puts back what it changed as it quits. The screen's
-edge is WebKit's own swipe (owner, after alpha.1 on the device), which at a
-tab's home brings the exit screen, the page's history entry behind the
-store (nav.js). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
+edge is the page's own swipe (nav.js): WebKit's are off in every web view
+it holds (alpha.3's native one at a tab's home showed the exit screen up to
+a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
 
 * a-Shell's history entries before the page's are cleared as the page comes
   (WKBackForwardList's _clear, WebKit's own, which keeps the current entry):
   the exit screen's is then the first, and a-Shell's swipe at its edge goes
   to the terminal (ContentView.swift:1204-1211). WebKit's swipes are turned
-  off on a page over a tab's home and while something is open over the page,
-  where the edge is the page's own swipe, and back on everywhere else.
+  off as each web view is taken, and back on as the bridge puts back.
 
 * The browser is one WKWebView per window, SceneDelegate's `webView` ("The
   WkWebView used for browsing", SceneDelegate.swift:5352).
@@ -20,40 +19,47 @@ store (nav.js). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
 * "hideWebView", a-Shell's own notification (ContentView.swift:1523-1528),
   takes every window back to its terminal (M19, S20); "showWebView" with a
   web view shows that window's.
-* a-Shell writes each ashell:// link it opens to its log
-  (SceneDelegate.swift:5677) and, on an iPhone, runs its command after the
-  command running in that window (5684-5697): BariStore's own, so the link
-  waits for BariStore to quit. The process's own log is read (OSLogStore,
-  iOS 15) to open the link at once (S28); `links.py`.
+* On an iPhone a-Shell runs an ashell:// link's command after the command
+  running in that window (SceneDelegate.swift:5671-5697, scene:
+  openURLContexts:): BariStore's own, so the link waits for BariStore to
+  quit. While BariStore runs, that method's implementation is replaced by
+  one of ours that takes BariStore's links to the store at once and hands
+  every other URL to a-Shell's own (S28; `catch_links`, `links.py`).
 * iPad windows are scenes: one is brought in front and another closed by
   UIApplication's own requests (S29).
 
 Public calls but one (_clear, looked for first): the Objective-C runtime (objc_getClass, sel_registerName,
-objc_msgSend, class_getInstanceVariable, object_getIvar), NSInvocation and
+objc_msgSend, class_getInstanceVariable, object_getIvar, class_getInstanceMethod, method_getImplementation,
+method_setImplementation), NSInvocation and
 performSelectorOnMainThread:withObject:waitUntilDone: (UIKit and WebKit are
 changed on the main thread only, and WebKit read there too, through an
-NSPredicate that answers yes or no), NSNotificationCenter and OSLogStore.
-Nothing calls back into Python: nothing of BariStore's is left in a-Shell
-once it quits. Each step is checked; one that fails undoes what was done.
+NSPredicate that answers yes or no) and NSNotificationCenter. Only that one
+implementation calls back into Python, on an iPhone while BariStore runs
+(it never waits for the main thread, and falls back to a-Shell's own at
+anything it does not know); `stop` puts a-Shell's own back as its first
+step: nothing of BariStore's is left in a-Shell once it quits. Each step is
+checked; one that fails undoes what was done.
 Off a device (Linux, the tests) there is no runtime and the bridge does
 nothing. iOS keeps its system libraries in the shared cache, not as files:
 the runtime is opened, never looked for on disk (alpha.1 looked, so it never
 started). Untested on a device until the owner says so."""
 
 import ctypes
-import os
+import queue
 import threading
-import time
 
-from . import ashell
+from . import ashell, links
 from .log import line as log
 
 MAIN_WAIT = 3.0         # seconds a call on the main thread may take; later, the bridge is let go
 NAV_AGAIN = 6           # how many times the navigator bar is hidden again (SwiftUI showing it each time)
-OS_LOG_STORE_CURRENT_PROCESS = 1
 
-_id, _sel, _bool, _long, _ulong, _double = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_long,
-                                            ctypes.c_ulong, ctypes.c_double)
+_id, _sel, _bool, _long, _ulong = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_long,
+                                    ctypes.c_ulong)
+_imp = ctypes.CFUNCTYPE(None, _id, _id, _id, _id)      # scene:openURLContexts: (self, _cmd, scene, contexts)
+# The callbacks made, for good: a call may be running on the main thread as one is put back. Kept on ctypes, which
+# outlives an update's restart (launcher.py lets BariStore's own modules go).
+_kept = vars(ctypes).setdefault("_baristore_imps", [])
 
 
 class Missing(Exception):
@@ -78,6 +84,9 @@ class Runtime:
         o.object_getClass.restype, o.object_getClass.argtypes = _id, [_id]
         o.class_getInstanceVariable.restype, o.class_getInstanceVariable.argtypes = _id, [_id, ctypes.c_char_p]
         o.object_getIvar.restype, o.object_getIvar.argtypes = _id, [_id, _id]
+        o.class_getInstanceMethod.restype, o.class_getInstanceMethod.argtypes = _id, [_id, _sel]
+        o.method_getImplementation.restype, o.method_getImplementation.argtypes = ctypes.c_void_p, [_id]
+        o.method_setImplementation.restype, o.method_setImplementation.argtypes = ctypes.c_void_p, [_id, ctypes.c_void_p]
         self.send_at = ctypes.cast(o.objc_msgSend, ctypes.c_void_p).value
         self.protos = {}
         self.stuck = False
@@ -134,39 +143,29 @@ class Runtime:
     def pool(self):
         return Pool(self)
 
-    def nslog(self, text):
-        """A line in this process's log, as a-Shell's own NSLog writes them."""
-        foundation = ctypes.CDLL(self.FRAMEWORKS[0])
-        foundation.NSLog.restype, foundation.NSLog.argtypes = None, [_id]
-        foundation.NSLog(self.string(text.replace("%", "%%")))
+    def class_of(self, obj):
+        return self.objc.object_getClass(obj)
 
-    def log_store(self):
-        """OSLogStore of this process (iOS 15), retained; None when there is none."""
-        ctypes.CDLL("/System/Library/Frameworks/OSLog.framework/OSLog")
-        err = _id()
-        store = self.send(self.cls("OSLogStore"), "storeWithScope:error:", OS_LOG_STORE_CURRENT_PROCESS,
-                          ctypes.byref(err), argtypes=[_long, ctypes.POINTER(_id)])
-        if store:
-            self.send(store, "retain")
-        return store or None
+    def method(self, cls, name):
+        """The Method of `cls`'s instance method `name` (its own or inherited), or None."""
+        return self.objc.class_getInstanceMethod(cls, self.sel(name)) or None
 
-    def log_lines(self, store, since, word):
-        """(when, line) of the lines of `store` since `since` (wall time) with `word`."""
-        date = self.send(self.cls("NSDate"), "dateWithTimeIntervalSince1970:", since, argtypes=[_double])
-        position = self.send(store, "positionWithDate:", date, argtypes=[_id])
-        pred = self.send(self.cls("NSPredicate"), "predicateWithFormat:",
-                         self.string("composedMessage CONTAINS '%s'" % word), argtypes=[_id])
-        err = _id()
-        entries = self.send(store, "entriesEnumeratorWithOptions:position:predicate:error:", 0, position, pred,
-                            ctypes.byref(err), argtypes=[_ulong, _id, _id, ctypes.POINTER(_id)])
-        out = []
-        while entries and len(out) < 200:
-            entry = self.send(entries, "nextObject")
-            if not entry:
-                break
-            at = self.send(self.send(entry, "date"), "timeIntervalSince1970", restype=_double)
-            out.append((at, self.text(self.send(entry, "composedMessage"))))
-        return out
+    def imp(self, method):
+        """The address of a Method's implementation."""
+        return self.objc.method_getImplementation(method)
+
+    def set_imp(self, method, address):
+        self.objc.method_setImplementation(method, address)
+
+    def make_imp(self, function):
+        """(the callback, its address) of a Python function as an implementation
+        of scene:openURLContexts:. Keep the callback while the address is used."""
+        callback = _imp(function)
+        return callback, ctypes.cast(callback, ctypes.c_void_p).value
+
+    def imp_caller(self, address):
+        """The implementation at `address`, to call as (self, _cmd, scene, contexts)."""
+        return _imp(address)
 
     def on_main(self, obj, name, args=(), ret=None):
         """[obj name args…] on the main thread, its answer when `ret` (a
@@ -246,7 +245,7 @@ class View:
         self.web_view = web_view        # retained while kept
         self.nav = None                 # the navigation controller whose bar is hidden (retained)
         self.nav_again = 0
-        self.edge_off = False           # WebKit's swipes at the edges turned off (a page over a tab's home)
+        self.edge_off = False           # WebKit's swipes at the edges turned off
 
 
 class Bridge:
@@ -260,10 +259,8 @@ class Bridge:
         self.views = []
         self.page_url = ""
         self.given_up = False           # a step failed: a-Shell is left as it is
-        self.log_store = None           # OSLogStore of this process, once it was seen to work
-        self.read_since = 0.0
-        self.read_error = ""
-        self.read_tries, self.read_delay = 10, 0.3     # watch_links: looks for its test line, seconds apart
+        self.catch = None               # what catch_links changed in a-Shell (Catch), until put back
+        self.catch_lock = threading.Lock()
 
     @classmethod
     def make(cls):
@@ -280,12 +277,13 @@ class Bridge:
         """For the page (its `bridge`): whether it holds the page's web views,
         and whether links reach a running BariStore on an iPhone."""
         return {"on": self.on, "bar": self.on and all(v.nav is not None for v in self.views),
-                "links": self.log_store is not None}
+                "edges": self.on and all(v.edge_off for v in self.views),
+                "links": self.catch is not None}
 
     # ------------------------------------------------------------ the web views
     def start(self, page_url):
-        """Hides the navigator bar on each web view that shows `page_url`,
-        those it did not yet; whether it holds them. Asked again as the page
+        """Turns WebKit's swipes off and hides the navigator bar on each web
+        view that shows `page_url`, those it did not yet; whether it holds them. Asked again as the page
         loads and comes in front (another window may show it now). A step
         that fails puts everything back, for good."""
         if self.rt is None or self.given_up:
@@ -337,6 +335,7 @@ class Bridge:
         self.rt.send(wv, "retain")
         view = View(wv)
         self.views.append(view)
+        self._edge(view, False)
         return view
 
     def hide_bar(self):
@@ -421,21 +420,6 @@ class Bridge:
                 log("bridge: a-Shell's history stays (%s)" % e)
                 return False
 
-    def edge(self, on):
-        """WebKit's swipes at the screen's edges on (`on`) or off, in each web
-        view that shows the page; whether it was done."""
-        if not self.on:
-            return False
-        with self.lock:
-            try:
-                with self.rt.pool():
-                    for view in self.views:
-                        self._edge(view, on)
-                return True
-            except Exception as e:
-                log("bridge: WebKit's swipes stay as they are (%s)" % e)
-                return False
-
     def _edge(self, view, on):
         if view.edge_off == (not on):
             return
@@ -501,6 +485,7 @@ class Bridge:
         terminal comes back in front (every window's, M19)."""
         if self.rt is None:
             return
+        self.put_back_links()
         with self.lock:
             try:
                 with self.rt.pool():
@@ -595,63 +580,100 @@ class Bridge:
             log("bridge: the link's window stays (%s)" % e)
             return False
 
-    # ------------------------------------------------------------ the log
-    def watch_links(self):
-        """Whether this process's own log can be read: a line written now is
-        looked for (NSLog, then OSLogStore). The unified log takes a line in
-        asynchronously, so it is looked for again for a few seconds
-        (`read_tries` looks, `read_delay` apart). Once seen, `links` reads it."""
-        if self.rt is None:
+    # ------------------------------------------------------------ links on an iPhone
+    def catch_links(self, take, wants):
+        """On an iPhone, BariStore's links tapped while it runs go to
+        `take(link)` (links.read's) at once, from a thread of their own:
+        a-Shell's `scene:openURLContexts:` is replaced by one that takes a
+        set of BariStore's links and hands any other (another URL, a mixed
+        set, one it cannot read, `wants()` false) to a-Shell's own, with the
+        same arguments (S28). It never raises into Objective-C and never
+        waits for the main thread it runs on. `stop` puts a-Shell's own
+        back first. Whether it is installed; a step that fails leaves
+        a-Shell as it is (the link then opens once BariStore quits)."""
+        if self.rt is None or self.catch is not None or self.ipad():
             return False
         rt = self.rt
-        if self.log_store is not None:
-            return True
-        started = time.time()
-        looks = 0
         try:
             with rt.pool():
-                store = rt.log_store()
-                if store is None:
-                    raise Missing("no log store")
-                mark = "BariStore reads its log %s" % os.urandom(6).hex()
-                since = time.time() - 2
-                rt.nslog(mark)
-                seen = []
-                for looks in range(1, max(1, self.read_tries) + 1):
-                    seen = [at for at, m in rt.log_lines(store, since, mark) if mark in m]
-                    if seen or looks >= self.read_tries:
-                        break
-                    time.sleep(self.read_delay)
-                if not seen:
-                    rt.send(store, "release", restype=None)
-                    raise Missing("the line written was not read back in %d looks over %.1f s"
-                                  % (looks, time.time() - started))
-                self.log_store = store
-            self.read_since = seen[0]       # what a-Shell writes from now on
-            log("bridge: a-Shell's log is read (the test line came back at look %d, %.1f s): links reach the "
-                "running BariStore" % (looks, time.time() - started))
-            return True
+                app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+                delegates = [rt.send(scene, "delegate") for scene in rt.items(rt.send(app, "connectedScenes"))]
+                delegate = next((d for d in delegates if d), None)
+                if delegate is None:
+                    raise Missing("no scene delegate")
+                method = rt.method(rt.class_of(delegate), "scene:openURLContexts:")
+                if method is None:
+                    raise Missing("no scene:openURLContexts:")
+                original = rt.imp(method)
+                found = queue.Queue()
+                callback, ours = rt.make_imp(self._handler(rt.imp_caller(original), found, wants))
+                _kept.append(callback)
+                rt.set_imp(method, ours)
+            self.catch = Catch(method, original, found)
         except Exception as e:
-            log("bridge: a-Shell's log cannot be read (%s): a link waits until BariStore quits" % e)
+            log("bridge: links are not taken from a-Shell's handler (%s): a link waits until BariStore quits" % e)
             return False
+        threading.Thread(target=self._deliver, args=(found, take), daemon=True, name="links").start()
+        log("bridge: links reach the running BariStore")
+        return True
 
-    def links(self):
-        """a-Shell's lines about the links it opened since the last read
-        (SceneDelegate.swift:5677), each once: (when, line)."""
-        if self.log_store is None:
-            return []
-        with self.lock:
+    def _handler(self, original, found, wants):
+        """a-Shell's `scene:openURLContexts:`, as BariStore replaces it: on
+        a-Shell's main thread, so only plain Python and messages sent from
+        here, no lock of the bridge and nothing that waits for the main thread."""
+        rt = self.rt
+
+        def handler(this, cmd, scene, contexts):
+            taken = False
             try:
-                with self.rt.pool():
-                    found = [(at, m) for at, m in self.rt.log_lines(self.log_store, self.read_since,
-                                                                    "We received an URL in openURLContexts")
-                             if at > self.read_since]
+                if wants():
+                    with rt.pool():
+                        urls = [rt.text(rt.send(rt.send(c, "URL"), "absoluteString")) for c in rt.items(contexts)]
+                    args = [links.from_url(u) for u in urls]
+                    if args and all(a is not None for a in args):
+                        taken = True
+                        for a in args:
+                            found.put(a)
+            except BaseException:
+                pass
+            if not taken:
+                try:
+                    original(this, cmd, scene, contexts)
+                except BaseException:
+                    pass
+        return handler
+
+    def _deliver(self, found, take):
+        while True:
+            args = found.get()
+            if args is None:
+                return
+            try:
+                link = links.read(args)
+                log("bridge: a link came while BariStore runs (%s)" % (link["kind"] or "an error"))
+                take(link)
             except Exception as e:
-                if str(e) != self.read_error:
-                    log("bridge: the log could not be read (%s)" % e)
-                self.read_error = str(e)
-                return []
-            self.read_error = ""
-            if found:
-                self.read_since = max(at for at, _ in found)
-            return found
+                log("bridge: a link could not be opened (%s)" % type(e).__name__)
+
+    def put_back_links(self):
+        """a-Shell's own `scene:openURLContexts:` back, whatever is there now
+        (ours must not outlive BariStore; nothing else replaces it); twice is
+        harmless. Direct, without the bridge's lock."""
+        with self.catch_lock:
+            caught, self.catch = self.catch, None
+        if caught is None:
+            return
+        try:
+            self.rt.set_imp(caught.method, caught.original)
+            log("bridge: links go to a-Shell again")
+        except Exception as e:
+            log("bridge: could not put a-Shell's link handler back (%s)" % e)
+        caught.found.put(None)
+
+
+class Catch:
+    """What `catch_links` changed: the Method, a-Shell's own implementation
+    (its address), and the links waiting for `Bridge._deliver`."""
+
+    def __init__(self, method, original, found):
+        self.method, self.original, self.found = method, original, found

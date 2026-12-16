@@ -16,27 +16,21 @@ installed from a link: the page asks first, naming what (feature 9).
 
 On an iPhone a-Shell runs a link's command in the window's own queue, after
 the command that runs there: with BariStore running, it waits until
-BariStore quits. a-Shell writes each link it gets in its log first
-(SceneDelegate.swift:5677), which the running BariStore reads (the bridge,
-S28): the link opens at once, and the command, once it runs, ends quietly
-(`seen`, `taken`)."""
+BariStore quits. So the bridge takes the link from a-Shell's own handler
+(S28, `from_url`): the store opens it at once and no command is queued."""
 
 import base64
 import binascii
-import json
 import re
 import shlex
-import time
 import urllib.parse
 
-from . import state
 from .log import line as log
 
 KINDS = {"source": ("url",), "app": ("id",), "sourceapp": ("url", "id"), "ipa": ("url",),
          "certificate": ("url", "url")}
 MOST = 4096
 ID = re.compile(r"^[A-Za-z0-9.-]+$")
-LOG_WORDS = "We received an URL in openURLContexts"
 
 
 class LinkError(Exception):
@@ -123,42 +117,15 @@ def again(d):
     return {"kind": "", "parts": [], "error": error if isinstance(error, str) and error else "This link opens nothing."}
 
 
-# ------------------------------------------------------------------ a-Shell's log
-def _unescape(text):
-    """A Swift string as its description writes it (`\\"`, `\\\\`, `\\n`, `\\u{…}`)."""
-    out, i = [], 0
-    while i < len(text):
-        c = text[i]
-        if c != "\\" or i + 1 == len(text):
-            out.append(c)
-            i += 1
-            continue
-        n = text[i + 1]
-        if n == "u" and text[i + 2:i + 3] == "{":
-            end = text.find("}", i + 3)
-            try:
-                out.append(chr(int(text[i + 3:end], 16)))
-                i = end + 1
-                continue
-            except ValueError:
-                pass
-        out.append({"n": "\n", "r": "\r", "t": "\t", "0": "\0"}.get(n, n))
-        i += 2
-    return "".join(out)
-
-
-def from_log(message):
-    """The arguments after `baristore open` of the link a-Shell logged
-    (`We received an URL in openURLContexts: Optional("ashell://…")`, the
-    address decoded), or None for any other command."""
-    head, _, rest = message.partition(LOG_WORDS + ": ")
-    if not rest.startswith('Optional("') or not rest.endswith('")'):
-        return None
-    address = _unescape(rest[len('Optional("'):-2])
+def from_url(address):
+    """The arguments after `baristore open` of an address a-Shell was
+    opened with, decoded as its scene delegate does (what follows `scheme:`,
+    a leading `//` dropped, percent-decoded once), or None for any other
+    command or address."""
     scheme, sep, command = address.partition(":")
     if not sep or not scheme.startswith("ashell"):
         return None
-    command = command[2:] if command.startswith("//") else command
+    command = urllib.parse.unquote(command[2:] if command.startswith("//") else command)
     try:
         words = shlex.split(command)
     except ValueError:
@@ -166,44 +133,3 @@ def from_log(message):
     if words[:2] != ["baristore", "open"]:
         return None
     return words[2:]
-
-
-# ------------------------------------------------------------------ opened while BariStore ran
-SEEN = "links-seen.json"
-KEEP = 86400        # a link's command waits for BariStore to quit: a day at most
-
-
-def _key(link):
-    return [link.get("kind", ""), link.get("parts", []), link.get("error", "")]
-
-
-def _seen():
-    d = state.read_json(state.path(SEEN), keep=False)
-    now = time.time()
-    return [x for x in d if isinstance(x, dict) and isinstance(x.get("link"), list)
-            and isinstance(x.get("at"), (int, float)) and now - x["at"] < KEEP] if isinstance(d, list) else []
-
-
-def seen(link):
-    """A link the running store opened from a-Shell's log: its command, queued
-    behind BariStore, is to end quietly once it runs."""
-    listed = _seen() + [{"link": _key(link), "at": time.time()}]
-    try:
-        state.write_private(state.path(SEEN), json.dumps(listed))
-    except OSError as e:
-        log("links: could not keep the link seen: %s" % e)
-
-
-def taken(link):
-    """Whether this link's command is one whose link the store opened already
-    (once each: the same link tapped twice runs twice)."""
-    listed = _seen()
-    i = next((k for k, x in enumerate(listed) if x["link"] == _key(link)), None)
-    if i is None:
-        return False
-    del listed[i]
-    try:
-        state.write_private(state.path(SEEN), json.dumps(listed))
-    except OSError:
-        pass
-    return True

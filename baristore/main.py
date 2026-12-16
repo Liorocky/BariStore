@@ -322,14 +322,9 @@ def main(argv, restarted=False, kept=None):
 def open_link(args, running, kept):
     """`baristore open …`, a link's command (links.py): to the running store,
     which shows it on its page, else the store starts with it. Never a word
-    in the terminal for what the page says (E7). A link the running store
-    opened already, from a-Shell's log (an iPhone, S28), ends here quietly:
-    its command waited for BariStore to quit."""
+    in the terminal for what the page says (E7)."""
     from . import bridge, links
     link = links.read(args)
-    if links.taken(link):
-        log("links: opened already by the store that ran: %s" % " ".join(args)[:200])
-        return 0
     there = running if running and running.ask("api/ping", timeout=1) else None
     if there:
         window = bridge.context()
@@ -563,13 +558,14 @@ def serve(saved, restarted, kept, link=None):
     except OSError as e:
         say("Cannot serve the page on port %d: %s" % (port, e))
         return 1
-    if link is not None:
-        store.open_link(link)
     try:
+        bridge.catch_links(store.open_link, lambda: not server.quitting)
+        if link is not None:
+            store.open_link(link)
         return serving(store, server, bridge, running, saved, restarted, kept, events)
     finally:
-        # a-Shell's swipes and bar as they were, however BariStore ends (an update starts again into the next
-        # build, whose page asks for the bridge again).
+        # a-Shell's link handler, swipes and bar as they were, however BariStore ends (an update starts again into
+        # the next build, whose page asks for the bridge again).
         bridge.stop()
 
 
