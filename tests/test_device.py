@@ -741,6 +741,16 @@ class Finding(unittest.TestCase):
         cellular[0] = False
         self.assertEqual(session.route(), session.NO_WIFI)
         self.assertIsNone(session.route(airplane=True))
+        # Check says Airplane Mode is on: the interfaces are not believed, the loopback VPN still is asked.
+        cellular[0] = True
+        self.assertIsNone(session.route(airplane=True, force=True))
+        session.udp_echo = lambda host, data, wait: False
+        saved_tcp, saved_wait = session.tcp_echo, session.VPN_WAIT
+        self.addCleanup(lambda: (setattr(session, "tcp_echo", saved_tcp), setattr(session, "VPN_WAIT", saved_wait)))
+        session.tcp_echo, session.VPN_WAIT = lambda host, data, wait: False, 0
+        self.assertEqual(session.route(airplane=True, force=True), session.NO_VPN)
+        session.udp_echo = lambda host, data, wait: True
+        cellular[0] = False
         session._save_port(50321)
         with self.assertRaises(session.NoRoute) as e:
             session._Search()._find()

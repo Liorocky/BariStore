@@ -234,7 +234,8 @@ body.typing #tabs { visibility: hidden; }
 #tabs button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
 #tabs button svg.i { width: 25px; height: 25px; stroke-width: 1.8; transition: transform .45s var(--bounce); }
 #tabs button.on { color: var(--acc); }
-#tabs button.press svg.i { transform: scale(.82); transition-duration: .12s; }
+#tabs button img.tabimg { width: 25px; height: 25px; border-radius: 6px; transition: transform .45s var(--bounce); }
+#tabs button.press svg.i, #tabs button.press img.tabimg { transform: scale(.82); transition-duration: .12s; }
 #tabs .lens { position: absolute; top: 5px; bottom: 5px; left: 0; width: 0; border-radius: 999px; background: var(--soft);
   transition: transform .5s var(--spring); }
 #tabs.dragging .lens { transition: none; }
@@ -255,6 +256,7 @@ body.typing #tabs { visibility: hidden; }
   #side .it { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 12px; border-radius: 14px; font-weight: 600; font-size: 16px;
     transition: background-color .2s, color .2s; }
   #side .it svg.i { color: var(--acc); }
+  #side .it img.tabimg { width: 22px; height: 22px; border-radius: 6px; }
   #side .it.on { background: var(--btn); color: #fff; }
   #side .it.on svg.i { color: #fff; }
   #side .it .n { margin-inline-start: auto; min-width: 22px; height: 22px; border-radius: 11px; background: var(--bad); color: #fff; font-size: 12px;
@@ -338,6 +340,10 @@ body.down #ovl, body.down #actbox { visibility: hidden; }
 .hud b { font-size: 17px; font-weight: 700; }
 .hud .msg { font-size: 14px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .hud .msg.bad { color: var(--bad); }
+/* A wait the user acts on (Airplane Mode, the loopback VPN): its step pulses to be seen; Check looks at once. */
+.hud .msg.pulse { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .hud .msg.pulse { animation: none; } }
 .hud .pct { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hud .acts { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 14px; }
 .hud .acts .btn { min-height: 44px; font-size: 16px; padding: 10px 14px; }

@@ -117,7 +117,8 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 ### The page
 
 - **Drawn as iOS draws its apps** (1.4.0, "iOS Klasik"): grouped lists on grey, large titles, a floating tab bar
-  (Featured, My Apps, Options; on a tab's home only; 900 px and wider a sidebar), pages that slide in, alerts in
+  (Featured, My Apps, Options with BariStore's logo; on a tab's home only; 900 px and wider a sidebar), pages that
+  slide in (nothing drawn again while one slides: alpha.2's app pages from Featured stuttered), alerts in
   the middle, the task as a square with the app's icon in a ring (its title says how it ended, `app.ENDS`).
   BariStore's navy (#15337F), round cards with a hairline and **no blur and no blurred shadow anywhere** (WebKit
   paints them again at every frame: 1.3.6's stutter). Dark mode as the system's, a black option (OLED). Glyphs
@@ -141,8 +142,9 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   keeps libobjc in the shared cache: it is opened, never looked for as a file (alpha.1 looked, so the bridge never
   started on the device). It hides a-Shell's navigator bar (S6; asked again when the size changes), clears
   a-Shell's history entries before the page's as the page comes (WKBackForwardList's `_clear`, WebKit's own,
-  which keeps the current entry), turns WebKit's swipes off on a page over a tab's home and while something is
-  open over the page and back on elsewhere (`edge`), shows a-Shell's terminal on Quit (`hideWebView`), and puts it
+  which keeps the current entry), turns WebKit's swipes off on a page over a tab's home, on the exit screen and
+  while something is open over the page, and back on at a tab's home (`edge`), shows a-Shell's terminal on Quit
+  (`hideWebView`), and puts it
   all back when BariStore quits. A step that fails undoes what was done; the page then goes on without it.
 - **The history** (owner after alpha.1): two entries of the page's, the exit screen's and the store's over it,
   nothing more (pages are no entries: a picture of a page long gone, or none, is white). WebKit's swipe at the
@@ -160,20 +162,24 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   The finger moves a page frame by frame; the rest of the way, and a tap's push or back, is a Web Animation of
   its transform (drawn apart from the page's own work: smooth while the page draws), caught by a touch where it
   is. Nothing moves while an alert, a menu, a question, a task's square, pairing or the screenshots are open (S10).
-- **The exit screen** (S2-S4, owner after alpha.1): "Are you sure you want to quit BariStore?" with no buttons:
-  the left edge red, Quit, an arrow pointing in; the right edge green, Go back, the screen's left and right in
-  every language, as WebKit's and a-Shell's swipes. A swipe to the right (from the edge: a-Shell's), or a tap
-  on Quit: BariStore quits whole (S3) and a-Shell's terminal comes back; hidden by a-Shell's own swipe, it quits
-  too (`Web.quit_if_left`: not for a reload or a-Shell going away). A swipe to the left (from the edge:
-  WebKit's forward), or Go back: the store. A task that runs is said ("The task will be cancelled.") and
+- **The exit screen** (S2-S4, owners after alpha.1 and alpha.2): "Are you sure you want to quit BariStore?" with
+  two half-circles at the screen's edges, red Quit at the left (an arrow pointing in), green Go back at the right,
+  the screen's left and right in every language, as a-Shell's swipe; the one a swipe goes toward grows with it.
+  A swipe to the right (from the left edge: a-Shell's own pan), or a tap on Quit: BariStore quits whole (S3) and
+  a-Shell's terminal comes back; hidden by a-Shell's own swipe, it quits too (`Web.quit_if_left`, told by the
+  bridge, the web view out of its window, and by a request made while shown: the hidden page keeps polling, which
+  kept alpha.2's command running; not for a reload or a-Shell going away). A swipe to the left from anywhere, the
+  right edge too (WebKit's swipes are off there: its forward swipe did nothing on the device), or Go back: the
+  store. A task that runs is said ("The task will be cancelled.") and
   cancelled. Options › Quit BariStore goes to the same entry. Without the bridge it says how to go back to the
   terminal.
 - **The one protection** (E17: every earlier white-page fix was taken out): a-Shell reloads the page each time it
   comes in front (`reloadFromOrigin`) and has no handler for a web process iOS ended. The page paints its
   background first (`index.html`), then draws at once what it kept for the session (`sessionStorage`: the tab,
   its pages and their scroll, the exit screen, BariStore's last state and catalog; `KEPT` names what a page
-  keeps, E12) before it asks anything; `Web.watch` makes the listener again at once after a stop (M9) and loads a
-  page again that asks nothing within 1.5 s (M16).
+  keeps, E12) before it asks anything; what is kept belongs to its run (`boot`): a new run of BariStore at the
+  same address drops it and opens at Featured, never at the exit screen of the run before (alpha.2). `Web.watch`
+  makes the listener again at once after a stop (M9) and loads a page again that asks nothing within 1.5 s (M16).
 
 ### Tasks
 
@@ -189,14 +195,19 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   line (S31): "3 apps refreshed, valid for 6 days. Not refreshed: X (why)." (`app.Report`, `texts.clauses`);
   a certificate's apps need no refresh and are counted apart (owner). A refresh that stops logs the step it
   stopped at.
-- **Off Wi-Fi on mobile data** (S27; the owner saw the device answer in Airplane Mode): a task the page started
-  asks once (`App.mobile_data`): join Wi-Fi, or Continue on mobile data. Then Apple and downloads go on mobile
-  data, several apps are signed first (`Ready`), the device's step waits for Airplane Mode (`App.airplane`), and
-  the answer says Airplane Mode can go off. JIT asks "Continue in Airplane Mode"; the disk image's files are
-  downloaded once on mobile data before it, and after a restart of the device (Apple signs the image for that
-  start, its nonce) `App.ddi_off_wifi` reads the nonce in Airplane Mode, asks Airplane Mode off for Apple, then on
-  again to install (owner after alpha.1; untested on device). Shortcuts, the page's own checks and pairing ask
-  for Wi-Fi (`session.NO_WIFI`).
+- **Off Wi-Fi** (S27; the owner saw the device answer in Airplane Mode; texts cut short after alpha.2): a task the
+  page started asks once (`App.mobile_data`): "No Wi-Fi. Join Wi-Fi, or continue on mobile data." with Continue
+  on mobile data, Try again (Wi-Fi looked for again) and Cancel; the answer holds for follow-ups for 10 minutes.
+  Then Apple and downloads go on mobile data, several apps are signed first (`Ready`), the device's step waits
+  for "Turn on Airplane Mode." (`App.airplane`), a step that needs the internet in Airplane Mode for "Turn off
+  Airplane Mode." (`App.online`), and the answer says Airplane Mode can go off. Each wait (`App.wait_for`) pulses
+  and has Check (the interfaces are not believed then), and waits for the loopback VPN, which reconnects after
+  Airplane Mode changes. JIT asks the same question; in Airplane Mode it asks nothing (owner: as 1.4.4, which was
+  faster and simpler). The disk image's ticket from Apple is kept with its nonce, device and image and used again
+  while they match (`jit.kept_ticket`); only without one, off Wi-Fi, Airplane Mode goes off for Apple and on again
+  (untested on device whether the nonce stays across restarts). LiveContainer's certificate is the one the run
+  got from Apple (no Apple right after an install). Shortcuts, the page's own checks and pairing ask for Wi-Fi
+  (`session.NO_WIFI`; pairing cannot work without it, docs/pairing.md § 4).
 - **No internet at all** (issue 60, S26): when every source's address cannot be found, Sources and Featured say
   once "a-Shell cannot reach the internet. Check Wi-Fi and the VPN." (`store.offline`), and the log gets the
   interfaces, tunnels and a DNS check (`netinfo.summary`, `doctor.dns`).
@@ -225,7 +236,9 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   identifier, or sources that list it, are not guessed between: the question names each with its source (owner,
   LiveContainer + SideStore, Nuvio Enhanced); errors show on the page, never in the terminal (E7). On an iPhone a link's command
   waits behind BariStore's: the bridge reads a-Shell's own log (OSLogStore) and opens the link at once, the
-  queued command then ends quietly (S28). On an iPad a link opens a new window: the store brings its window in
+  queued command then ends quietly (S28); its self-test is read back over 3 s and tried again at each return to
+  the front (5 at most), and the log is read every 0.5 s for 10 s after a return (alpha.2's links did not open on
+  the device; the log says why now). On an iPad a link opens a new window: the store brings its window in
   front and closes the new one when it can, else shows the link in the new one (S29).
 - **Add IPA** from Files or from a link (downloaded first, then shown).
 - **Certificates** (.p12 + .mobileprovision; named "certificates", not "enterprise"): beside an Apple ID or
@@ -243,8 +256,9 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - **JIT** as StikDebug (`device/jit.py`): without TXM attach and detach; with TXM the app is served by its
   script (universal, legacy, Geode, maciOS, or a .js imported in Options › JIT scripts, run in JavaScriptCore
   through ctypes) until it lets go. `baristore openjit APP` and `baristore openjit lc APP` for Shortcuts.
-- **Help**: a report opens a GitHub issue to check and submit, with the log (no password, token or key; the Apple
-  ID, names and the device's name taken out). Send logs is on at first; a report then says "Logs are being sent"
+- **Help**: a report opens a GitHub issue to check and submit, with the log. The log as shown or sent (Log page,
+  `baristore log`, report) has no password, token or key; Apple ID, names, team, device's name and UDID,
+  certificates, emails, URL queries and home paths are taken out (`doctor.public`). Send logs is on at first; a report then says "Logs are being sent"
   with Continue or Cancel; off, it says the logs are off and offers to turn them on (S32).
 
 ### The loopback VPN and the Shortcuts
@@ -318,6 +332,9 @@ were taken as they are). Untested on device. What it decided, beside what is abo
 - 1.5.0-alpha.2 (same day), after the owner's first device test (where the bridge never started): WebKit's own
   edge swipe brings the exit screen at a tab's home, the exit screen's red Quit and green Go back edges, the edge
   the page's on a page, stricter swipes, Web Animations, the disk image off Wi-Fi in two steps of Airplane Mode.
+- 1.5.0-alpha.3 (2026-12-16), after the owner's device test of alpha.2: the off-Wi-Fi flow above, the exit
+  screen's half-circles and right edge, a new run at Featured, links read more surely, Quit by a-Shell's swipe
+  ends the command, app pages smooth, BariStore's logo on Options, issue 63's App ID label.
 - `hideWebView` takes every window back to its terminal; accepted until a way that closes BariStore's window
   alone is found (S20, M19).
 - The page is plain files with no build step (S18, M12).

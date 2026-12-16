@@ -1,6 +1,14 @@
 "use strict";
 // ---------------------------------------------------------------- BariStore's state
-let rev = "", failures = 0, boot = null, polling = false;
+/** `boot` is BariStore's run this page knows; kept for the session with the tab, its pages, the exit screen and the
+ *  last state (`nav`, `last`), so what is kept belongs to its run: a new run (BariStore quit and was started again at the
+ *  same address) finds a page of the old one, drops them and starts at Featured's home, never at an exit screen. */
+let rev = "", failures = 0, polling = false, boot = null;
+try { boot = sessionStorage.getItem("boot"); } catch (e) {}
+function dropKept() {
+  closed = true;      // nothing is kept again, and the page going away tells BariStore nothing
+  try { for (const k of ["nav", "last", "boot"]) sessionStorage.removeItem(k); } catch (e) {}
+}
 async function poll() {
   if (polling) return;
   polling = true;
@@ -11,8 +19,9 @@ async function poll() {
     if (failures) { failures = 0; stopped(false); }
     if (!s.setup) return;
     // A restarted server (after an update, or BariStore opened again after it quit): start the page over.
-    if (boot && s.boot !== boot) { location.reload(); return; }
+    if (boot && s.boot !== boot) { dropKept(); location.reload(); return; }
     boot = s.boot;
+    try { sessionStorage.setItem("boot", boot); } catch (e) {}
     if (closed) return;
     rev = s.rev;
     for (const [k, v] of Object.entries(pendingSettings)) {
@@ -111,8 +120,11 @@ function readLast() {
     if (last.C) C = last.C;
     if (Array.isArray(last.lang) && last.lang[0] !== "en") applyLanguage(last.lang[0], last.lang[1] || {});
   }
-  const fresh = Promise.all([poll(), loadCatalog()]);
+  const asked = poll(), fresh = Promise.all([asked, loadCatalog()]);
   if (!last || !last.C) await fresh;
+  // What was kept may be of another run: BariStore's first answer says so (a moment's wait; else it is drawn).
+  else if (boot) await Promise.race([asked, new Promise((ok) => setTimeout(ok, 300))]);
+  if (closed) return;
   await makeEntries();
   reopenPages();
   booted = true;

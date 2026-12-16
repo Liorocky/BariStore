@@ -52,7 +52,7 @@ def adopt_lab_pairing():
     record = identity.PairingRecord.from_bytes(data)
     if record is not None:
         state.write_private(record_path(), record.to_xml())
-        log("pair: took the pairing the pairing tool made with %s" % (record.peer.name or "this device"))
+        log("pair: took the pairing the pairing tool made with %s" % (record.peer.model or "this device"))
 
 
 class Failed(Exception):

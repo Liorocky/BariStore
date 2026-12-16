@@ -262,6 +262,8 @@ class Bridge:
         self.given_up = False           # a step failed: a-Shell is left as it is
         self.log_store = None           # OSLogStore of this process, once it was seen to work
         self.read_since = 0.0
+        self.read_error = ""
+        self.read_tries, self.read_delay = 10, 0.3     # watch_links: looks for its test line, seconds apart
 
     @classmethod
     def make(cls):
@@ -442,7 +444,7 @@ class Bridge:
 
     def shown(self):
         """Whether a web view that shows the page is in a window now (not
-        a-Shell's terminal in front of it)."""
+        a-Shell's terminal in front of it); None when that cannot be told."""
         if not self.on:
             return False
         with self.lock:
@@ -454,7 +456,7 @@ class Bridge:
                                for v in self.views)
             except Exception as e:
                 log("bridge: could not tell whether the page is shown (%s)" % e)
-                return False
+                return None
 
     def window_shows(self, window, page_url=""):
         """Whether the a-Shell window `window` (its session's identifier)
@@ -596,29 +598,40 @@ class Bridge:
     # ------------------------------------------------------------ the log
     def watch_links(self):
         """Whether this process's own log can be read: a line written now is
-        looked for (NSLog, then OSLogStore). Once seen, `links` reads it."""
+        looked for (NSLog, then OSLogStore). The unified log takes a line in
+        asynchronously, so it is looked for again for a few seconds
+        (`read_tries` looks, `read_delay` apart). Once seen, `links` reads it."""
         if self.rt is None:
             return False
         rt = self.rt
+        if self.log_store is not None:
+            return True
+        started = time.time()
+        looks = 0
         try:
             with rt.pool():
                 store = rt.log_store()
                 if store is None:
                     raise Missing("no log store")
-                self.log_store = store
                 mark = "BariStore reads its log %s" % os.urandom(6).hex()
                 since = time.time() - 2
                 rt.nslog(mark)
-                seen = [at for at, m in rt.log_lines(store, since, mark) if mark in m]
+                seen = []
+                for looks in range(1, max(1, self.read_tries) + 1):
+                    seen = [at for at, m in rt.log_lines(store, since, mark) if mark in m]
+                    if seen or looks >= self.read_tries:
+                        break
+                    time.sleep(self.read_delay)
                 if not seen:
-                    raise Missing("the line written was not read back")
+                    rt.send(store, "release", restype=None)
+                    raise Missing("the line written was not read back in %d looks over %.1f s"
+                                  % (looks, time.time() - started))
+                self.log_store = store
             self.read_since = seen[0]       # what a-Shell writes from now on
-            log("bridge: a-Shell's log is read: links reach the running BariStore")
+            log("bridge: a-Shell's log is read (the test line came back at look %d, %.1f s): links reach the "
+                "running BariStore" % (looks, time.time() - started))
             return True
         except Exception as e:
-            if self.log_store:
-                rt.send(self.log_store, "release", restype=None)
-            self.log_store = None
             log("bridge: a-Shell's log cannot be read (%s): a link waits until BariStore quits" % e)
             return False
 
@@ -634,8 +647,11 @@ class Bridge:
                                                                     "We received an URL in openURLContexts")
                              if at > self.read_since]
             except Exception as e:
-                log("bridge: the log could not be read (%s)" % e)
+                if str(e) != self.read_error:
+                    log("bridge: the log could not be read (%s)" % e)
+                self.read_error = str(e)
                 return []
+            self.read_error = ""
             if found:
                 self.read_since = max(at for at, _ in found)
             return found

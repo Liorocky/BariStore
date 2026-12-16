@@ -110,7 +110,7 @@ def read(args):
     try:
         return parse(args)
     except LinkError as e:
-        log("links: %s: %s" % (" ".join(args)[:300], e))
+        log("links: %s: %s" % (args[0].split(".")[0][:40] if args else "nothing", e))  # its parts may hold a token
         return {"kind": "", "parts": [], "error": str(e)}
 
 

@@ -1421,57 +1421,335 @@ class Refreshes(unittest.TestCase):
         self.assertFalse(store.same_version("nightly", "", "1.2"))
 
 
-class MobileData(unittest.TestCase):
-    """S27: off Wi-Fi on mobile data a task the page started asks; Apple
-    and downloads first, then the device's part in Airplane Mode, once."""
+class NetCase(unittest.TestCase):
+    """A store off Wi-Fi in a test: the network and the loopback VPN as the test sets them, the question answered as
+    the test says, waits the test acts on."""
 
     def setUp(self):
+        from baristore.device import jit, session
         from baristore.pairing import netinfo
-        self.net = {"wifi": False, "cellular": True}
-        saved = netinfo.wifi_joined, netinfo.cellular_up
-        netinfo.wifi_joined = lambda: self.net["wifi"]
-        netinfo.cellular_up = lambda: self.net["cellular"]
-        self.addCleanup(lambda: (setattr(netinfo, "wifi_joined", saved[0]), setattr(netinfo, "cellular_up", saved[1])))
+        self.net = {"wifi": False, "cellular": True, "vpn": True}
+        names = [(netinfo, "wifi_joined", lambda: self.net["wifi"]),
+                 (netinfo, "cellular_up", lambda: self.net["cellular"]),
+                 (session, "looped", lambda wait: self.net["vpn"]),
+                 (app_mod, "WAIT_POLL", 0.01), (app_mod, "VPN_BACK", 0)]
+        saved = [(o, n, getattr(o, n)) for o, n, _ in names]
+        for o, n, v in names:
+            setattr(o, n, v)
+        self.addCleanup(lambda: [setattr(o, n, v) for o, n, v in saved])
+        self.jit, self.session = jit, session
         self.app = app_mod.App()
-        self.answers = []
-        self.app.ask = lambda kind, title, message, options=(): (self.answers.append(title), self.answer)[1]
+        self.app.interruptible_sleep = lambda secs: None
+        self.asked = []
+        self.replies = []       # (answer, what the user does as they answer)
+        self.app.ask = self.ask
 
-    def test_asked_once_and_only_by_the_page(self):
+    def ask(self, kind, title, message, options=()):
+        self.asked.append((title, message, list(options)))
+        answer, effect = self.replies.pop(0)
+        if effect:
+            effect()
+        return answer
+
+    def in_task(self, fn, *args, check=None):
+        """`fn` on a thread named as the task's; `check(task)` is called with the task's state until it returns
+        True (a wait the test acts on), then the thread is joined."""
+        out = {}
+
+        def go():
+            try:
+                out["v"] = fn(*args)
+            except BaseException as e:
+                out["e"] = e
+        t = threading.Thread(target=go, name="task")
+        t.start()
+        if check:
+            end = time.monotonic() + 10
+            while not check(self.app.i["task"] or {}) and time.monotonic() < end and t.is_alive():
+                time.sleep(0.005)
+        t.join(10)
+        self.assertFalse(t.is_alive())
+        if "e" in out:
+            raise out["e"]
+        return out.get("v")
+
+    def waiting(self, kind, note=None):
+        return lambda task: task.get("wait") == kind and (note is None or task.get("note") == note)
+
+
+class MobileData(NetCase):
+    """S27: off Wi-Fi on mobile data a task the page started asks; Apple
+    and downloads first, then the device's part in Airplane Mode, each wait
+    one the user acts on (Check)."""
+
+    def test_the_question_and_its_answers(self):
         a = self.app
-        self.answer = "Continue on mobile data"
         a.task_request = {"action": "install"}
+        self.replies = [("Continue on mobile data", None)]
         self.assertTrue(a.mobile_data())
         self.assertTrue(a.mobile_data())
-        self.assertEqual(self.answers, ["No Wi-Fi"])
+        self.assertEqual(self.asked, [("No Wi-Fi", "Join Wi-Fi, or continue on mobile data.",
+                                       ["Continue on mobile data", "Try again", "Cancel"])])
         for request in ({"action": "refresh_all", "command": True}, {}):     # a Shortcut's; one without a page
             a.on_mobile_data, a.task_request = None, request
             self.assertFalse(a.mobile_data())
-        a.on_mobile_data, a.task_request = None, {"action": "install"}
-        self.answer = "Cancel"
-        with self.assertRaises(app_mod.TaskError) as e:
+        self.assertEqual(len(self.asked), 1)
+        # Try again with Wi-Fi joined goes on on Wi-Fi; still none asks again.
+        a.on_mobile_data, a.task_request, self.asked = None, {"action": "install"}, []
+        self.replies = [("Try again", lambda: self.net.update(wifi=True))]
+        self.assertFalse(a.mobile_data())
+        self.assertEqual(len(self.asked), 1)
+        self.net["wifi"] = False
+        a.on_mobile_data, self.asked = None, []
+        self.replies = [("Try again", None), ("Try again", None), ("Continue on mobile data", None)]
+        self.assertTrue(a.mobile_data())
+        self.assertEqual(len(self.asked), 3)
+        # Cancel ends the task as Cancel does.
+        a.on_mobile_data = None
+        self.replies = [("Cancel", None)]
+        with self.assertRaises(app_mod.Cancelled):
             a.mobile_data()
-        self.assertEqual(str(e.exception), "Not on Wi-Fi. Join Wi-Fi and try again.")
-        a.on_mobile_data, self.answer = None, "Continue in Airplane Mode"     # JIT's: no mobile data is used
-        self.assertTrue(a.mobile_data(jit=True))
+        # The same question for JIT, but in Airplane Mode (mobile data off) none: the device as it is.
+        a.on_mobile_data, self.asked, self.net["cellular"] = None, [], False
+        self.assertFalse(a.mobile_data(jit=True))
+        self.assertEqual(self.asked, [])
+        # Any other task in Airplane Mode needs the internet first: it asks.
+        self.replies = [("Continue on mobile data", None)]
+        self.assertTrue(a.mobile_data())
+        self.assertEqual(len(self.asked), 1)
         self.net["wifi"] = True
         a.on_mobile_data = None
         self.assertFalse(a.mobile_data())
 
-    def test_airplane_mode_then_the_device(self):
+    def run_task(self, job, request):
         a = self.app
-        seen = iter([True, True, False])
-        from baristore.pairing import netinfo
-        netinfo.cellular_up = lambda: next(seen)
-        saved = time.sleep
-        time.sleep = lambda s: None
-        self.addCleanup(setattr, time, "sleep", saved)
-        a.device = lambda wait=True, airplane=False: ("session", airplane)
-        self.assertEqual(a.airplane(), ("session", True))
-        self.assertTrue(a.airplane_asked)
-        job = app_mod.Job(None, None, None, "udid", "iPhone", reach=lambda: "reached")
-        self.assertTrue(job.cellular)
-        self.assertEqual(job.device_ids([{"bundle_id": "a.b"}, {}]), ["a.b"], "the list last read")
-        self.assertEqual((job.session, job.session), ("reached", "reached"))
+        self.assertTrue(a.spawn("Installing A", request, job))
+        for _ in range(500):
+            task = a.snapshot()["task"]
+            if task and task["done"]:
+                return task
+            time.sleep(0.01)
+        self.fail("the task did not end")
+
+    def test_the_answer_is_kept_for_a_follow_up_and_the_end_says_airplane_mode(self):
+        a = self.app
+        a.dismiss_task()
+
+        def first(app):
+            app.on_mobile_data = True
+            self.net["cellular"] = False        # the device's step: Airplane Mode is on at the end
+            return "A is installed."
+        task = self.run_task(first, {"action": "install"})
+        self.assertEqual(task["step"], "A is installed. You can turn off Airplane Mode now.")
+        seen = []
+        a.dismiss_task()
+        task = self.run_task(lambda app: seen.append(app.mobile_data()) or "Sent.", {"action": "lc_certificate"})
+        self.assertEqual((seen, self.asked), ([True], []), "a follow-up does not ask again")
+        self.assertEqual(task["step"], "Sent. You can turn off Airplane Mode now.", "found in Airplane Mode")
+        # Not once the ten minutes passed, nor on Wi-Fi, nor for a command, nor with mobile data on at the end.
+        a.dismiss_task()
+        a.mobile_until = time.monotonic() - 1
+        self.replies = [("Continue on mobile data", None)]
+        self.run_task(lambda app: seen.append(app.mobile_data()) or "Sent.", {"action": "lc_certificate"})
+        self.assertEqual(len(self.asked), 1)
+        a.dismiss_task()
+        task = self.run_task(lambda app: setattr(app, "on_mobile_data", True) or self.net.update(cellular=True) or "Done.",
+                             {"action": "install"})
+        self.assertEqual(task["step"], "Done.")
+        a.dismiss_task()
+        self.net["wifi"] = True
+        self.run_task(lambda app: seen.append(app.on_mobile_data) or "Done.", {"action": "install"})
+        self.assertEqual(seen[-1], None)
+
+    def test_airplane_mode_then_the_device(self):
+        a, calls = self.app, []
+        a.device = lambda wait=True, airplane=False, force=False: calls.append((airplane, force)) or "session"
+        # Ends by itself when mobile data goes down.
+        out = []
+        t = threading.Thread(target=lambda: out.append(a.airplane()), name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "airplane_on":
+            time.sleep(0.005)
+        self.assertEqual(a.i["task"]["step"], "Turn on Airplane Mode.")
+        self.assertEqual(calls, [])
+        self.net["cellular"] = False
+        t.join(10)
+        self.assertEqual((out, calls), (["session"], [(True, False)]))
+        self.assertEqual(a.i["task"]["wait"], "", "the page's Check goes with the wait")
+        # Wi-Fi joined meanwhile will do.
+        self.net.update(cellular=True, wifi=False)
+        out.clear()
+        t = threading.Thread(target=lambda: out.append(a.airplane()), name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "airplane_on":
+            time.sleep(0.005)
+        self.net["wifi"] = True
+        t.join(10)
+        self.assertEqual(out, ["session"])
+
+    def test_check_ends_a_wait_at_once(self):
+        a, calls = self.app, []
+        a.device = lambda wait=True, airplane=False, force=False: calls.append(force) or "session"
+        # Airplane Mode on: mobile data still looks up, the user says it is on: the device is tried anyway.
+        out = []
+        t = threading.Thread(target=lambda: out.append(a.airplane()), name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "airplane_on":
+            time.sleep(0.005)
+        a.wait_check()
+        t.join(10)
+        self.assertEqual((out, calls), (["session"], [True]))
+        # Airplane Mode off: the data connection is not waited for after a Check.
+        self.net.update(cellular=False)
+        a.on_mobile_data, a.task_request = True, {"action": "install"}
+        slept = []
+        a.interruptible_sleep = slept.append
+        t = threading.Thread(target=a.online, name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "airplane_off":
+            time.sleep(0.005)
+        self.assertEqual(a.i["task"]["step"], "Turn off Airplane Mode.")
+        a.wait_check()
+        t.join(10)
+        self.assertEqual(slept, [])
+        # By itself: mobile data up, then a moment for the connection.
+        t = threading.Thread(target=a.online, name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "airplane_off":
+            time.sleep(0.005)
+        self.net["cellular"] = True
+        t.join(10)
+        self.assertEqual(slept, [2])
+        # Cancel is heard in a wait.
+        self.net["cellular"] = False
+        errors = []
+
+        def go():
+            try:
+                a.online()
+            except app_mod.Cancelled as e:
+                errors.append(e)
+        t = threading.Thread(target=go, name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "airplane_off":
+            time.sleep(0.005)
+        a.cancel_task()
+        t.join(10)
+        self.assertEqual(len(errors), 1)
+
+    def test_online_only_where_it_applies(self):
+        a = self.app
+        self.net["cellular"] = False
+        a.on_mobile_data = True
+        a.task_request = {"action": "jit", "command": True}
+        self.in_task(a.online, True)        # a Shortcut's command: no page to tap Check on
+        a.task_request = {"action": "install"}
+        a.online()          # not the task's thread: a page's own check never waits
+        a.on_mobile_data = None
+        self.in_task(a.online)      # a task that did not go on off Wi-Fi
+        self.net.update(wifi=True)
+        a.on_mobile_data = True
+        self.in_task(a.online)      # Wi-Fi joined
+        self.net.update(wifi=False, cellular=True)
+        self.in_task(a.online)      # mobile data on: Apple is reachable
+
+    def test_apple_and_downloads_wait_for_the_internet(self):
+        a, events = self.app, []
+        a.online = lambda need=False: events.append("online")
+        a.apple_pair = (None, type("Account", (), {"token_fresh": lambda s: True, "ended": False})())
+        a.apple()
+        saved = store.download
+        self.addCleanup(setattr, store, "download", saved)
+        store.download = lambda v, show: events.append("download") or "path"
+        self.assertEqual(a.fetch({}), "path")
+        self.assertEqual(events, ["online", "online", "download"])
+
+    def test_the_loopback_vpn_after_airplane_mode(self):
+        a, calls = self.app, []
+        a.device = lambda wait=True, airplane=False, force=False: calls.append(force) or "session"
+        self.net["cellular"] = False
+        # Back within the silent wait: nothing is shown.
+        app_mod.VPN_BACK = 5
+        replies = iter([False, True])
+        self.session.looped = lambda wait: next(replies)
+        self.assertEqual(self.in_task(a.airplane), "session")
+        self.assertEqual(a.i["task"]["wait"], "")
+        # Not back: its own wait, until it answers; a Check that finds it still away stays in it.
+        app_mod.VPN_BACK = 0
+        self.session.looped = lambda wait: self.net["vpn"]
+        self.net["vpn"] = False
+        out = []
+        t = threading.Thread(target=lambda: out.append(a.airplane()), name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "vpn":
+            time.sleep(0.005)
+        self.assertEqual(a.i["task"]["step"], "Connect the loopback VPN.")
+        a.wait_check()
+        time.sleep(0.1)
+        self.assertEqual((a.i["task"]["wait"], out), ("vpn", []))
+        self.net["vpn"] = True
+        t.join(10)
+        self.assertEqual(out, ["session"])
+
+    def test_a_check_that_fails_stays_waiting(self):
+        a, calls = self.app, []
+
+        def device(wait=True, airplane=False, force=False):
+            calls.append(force)
+            if len(calls) == 1:
+                raise app_mod.TaskError("The loopback VPN is not connected. Connect it and try again.")
+            return "session"
+        a.device = device
+        out = []
+        t = threading.Thread(target=lambda: out.append(a.airplane()), name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "airplane_on":
+            time.sleep(0.005)
+        a.wait_check()
+        end = time.monotonic() + 10
+        while (a.i["task"] or {}).get("note") != "Not reachable yet." and time.monotonic() < end:
+            time.sleep(0.005)
+        self.assertEqual((a.i["task"]["wait"], a.i["task"]["note"], out), ("airplane_on", "Not reachable yet.", []))
+        a.wait_check()
+        t.join(10)
+        self.assertEqual((out, calls), (["session"], [True, True]))
+        # Without a Check an error is the task's.
+        calls.clear()
+        self.net["cellular"] = False
+        a.device = lambda **k: (_ for _ in ()).throw(app_mod.TaskError("no"))
+        with self.assertRaises(app_mod.TaskError):
+            self.in_task(a.airplane)
+
+    def test_the_certificate_given_right_after_an_install(self):
+        a = self.app
+        cert = type("Cert", (), {"serial": "C1"})()
+        job = app_mod.Job(None, (None, None), portal.Team("TEAM", "Me", "free", True), "udid", "iPhone")
+        saved = install.shared
+        self.addCleanup(setattr, install, "shared", saved)
+        install.shared = lambda *args: install.Shared(cert, [], [])
+        saved_portal = portal.Portal
+        self.addCleanup(setattr, portal, "Portal", saved_portal)
+        portal.Portal = lambda *args: None
+        a.i["setup"]["signed_in"] = True
+        a.ensure_shared(job)
+        a.team = lambda: portal.Team("TEAM", "Me", "free", True)
+        a.apple = lambda: self.fail("no Apple for the certificate the install verified")
+        self.assertIs(a.signing_cert(), cert)
+        # Another team: asked from Apple.
+        a.team = lambda: portal.Team("OTHER", "Me", "free", True)
+        a.apple = lambda: (None, None)
+        saved_cert = install.certificate
+        self.addCleanup(setattr, install, "certificate", saved_cert)
+        other = type("Cert", (), {"serial": "C2"})()
+        install.certificate = lambda p, team, ask: other
+        a.step = lambda text: None
+        self.assertIs(a.signing_cert(), other)
+
+    def test_pairing_needs_wi_fi(self):
+        a = self.app
+        with self.assertRaises(app_mod.TaskError) as e:
+            a.pair()
+        self.assertEqual(str(e.exception), "Pairing needs Wi-Fi. Join Wi-Fi and try again.")
 
     def test_apple_first_then_airplane_mode(self):
         a, events = self.app, []
@@ -1499,77 +1777,151 @@ class MobileData(unittest.TestCase):
         self.assertEqual(events, ["profiles from Apple", "B signed, later: True", "Airplane Mode",
                                   "profiles on the device: session", "B installed on session"])
         self.assertEqual((report.ok, report.again), (["a.TEAM", "b.TEAM"], [("B", install.ANOTHER_CERTIFICATE)]))
+        job = app_mod.Job(None, None, None, "udid", "iPhone", reach=lambda: "reached")
+        self.assertTrue(job.cellular)
+        self.assertEqual(job.device_ids([{"bundle_id": "a.b"}, {}]), ["a.b"], "the list last read")
+        self.assertEqual((job.session, job.session), ("reached", "reached"))
 
-    def test_disk_image_off_wifi_in_two_steps_of_airplane_mode(self):
-        # After a restart the image is Apple's to sign for the device's nonce (owner after alpha.1): its files on
-        # mobile data first, the nonce read in Airplane Mode, Apple asked with it off, installed with it on again.
-        from baristore.device import jit
-        a, events = self.app, []
+
+class DiskImage(NetCase):
+    """JIT's disk image: Wi-Fi as 1.4.4, in Airplane Mode as it is, on mobile data with the waits; Apple's ticket
+    kept with what it was made for and used again when it fits."""
+
+    def setUp(self):
+        super().setUp()
+        jit = self.jit
         names = ("ddi_kept", "ddi_download_size", "ddi_files", "ddi_installed", "ddi_nonce", "cryptex_ticket",
-                 "ddi_install", "ensure_ddi")
+                 "ddi_install")
         saved = {k: getattr(jit, k) for k in names}
-        saved_sleep = time.sleep
-        self.addCleanup(lambda: [setattr(jit, k, v) for k, v in saved.items()] + [setattr(time, "sleep", saved_sleep)])
-        time.sleep = lambda s: None
-        kept = [False]
-        jit.ddi_kept = lambda: kept[0]
-        jit.ddi_download_size = lambda client: 0 if kept[0] else 21_000_000
+        self.addCleanup(lambda: [setattr(jit, k, v) for k, v in saved.items()])
+        jit.forget_ticket()
+        self.addCleanup(jit.forget_ticket)
+        self.events = []
+        self.kept = [False]
+        self.nonce = [b"nonce-1"]
+        self.refuse = [False]
+        self.identity = {"Cryptex1,Version": "26.4", "Manifest": {"Cryptex1,GenericDmg": {"Digest": b"\x01\x02"}}}
+        self.chip = {"img4_chip_ecid": 77}
+        jit.ddi_kept = lambda: self.kept[0]
+        jit.ddi_download_size = lambda client: 0 if self.kept[0] else 21_000_000
+
         def files(client, progress):
-            if not kept[0]:
-                events.append("files on %s" % ("mobile data" if self.net["cellular"] else "nothing"))
-            kept[0] = True
-            return "identity", ["p"] * 4
+            if not self.kept[0]:
+                self.events.append("files on %s" % ("mobile data" if self.net["cellular"] else "nothing"))
+            self.kept[0] = True
+            return self.identity, ["p"] * 4
         jit.ddi_files = files
         jit.ddi_installed = lambda s: False
-        jit.ddi_nonce = lambda s, identity: events.append("nonce from %s" % s) or ("chip", b"n")
-        jit.cryptex_ticket = lambda client, identity, chip, nonce: events.append(
-            "Apple on %s" % ("mobile data" if self.net["cellular"] else "nothing")) or b"ticket"
-        jit.ddi_install = lambda s, identity, payloads, ticket: events.append("installed on %s" % s)
-        jit.ensure_ddi = lambda *args: self.fail("not the Wi-Fi way")
-        a.task_request = {"action": "jit"}
-        a.ask = lambda kind, title, message, options=(): events.append(title) or options[0]
-        a.on_mobile_data = None
-        sessions = iter(range(1, 9))
+        jit.ddi_nonce = lambda s, identity: self.events.append("nonce from %s" % s) or (self.chip, self.nonce[0])
+        jit.cryptex_ticket = lambda client, identity, chip, nonce: self.events.append(
+            "Apple on %s" % ("Wi-Fi" if self.net["wifi"] else "mobile data" if self.net["cellular"] else "nothing")) or \
+            b"ticket-" + nonce
 
-        def device(wait=True, airplane=False):
-            return "session %d" % next(sessions)
-        a.device = device
-
-        def radio(text):
-            # The owner toggles Airplane Mode as each step asks.
-            if text == app_mod.AIRPLANE_ON:
-                self.net["cellular"] = False
-            elif text == app_mod.AIRPLANE_OFF_APPLE:
-                self.net["cellular"] = True
-            events.append(text)
-        a.step = lambda text: radio(text) if text in (app_mod.AIRPLANE_ON, app_mod.AIRPLANE_OFF_APPLE) else None
-        a.i["setup"]["devmode"] = True
-        self.assertEqual(a.jit_device(), "session 3")
-        self.assertEqual(events, ["No Wi-Fi", "Developer disk image", "files on mobile data", app_mod.AIRPLANE_ON,
-                                  "nonce from session 1", app_mod.AIRPLANE_OFF_APPLE, "Apple on mobile data",
-                                  app_mod.AIRPLANE_ON, "installed on session 2"])
-        self.assertTrue(a.airplane_asked)
-        # The files kept: once in Airplane Mode the same way, nothing downloaded or asked.
-        events.clear()
-        a.on_mobile_data = True
-        self.net["cellular"] = False
-        self.assertEqual(a.jit_device(), "session 6")
-        self.assertEqual(events, [app_mod.AIRPLANE_ON, "nonce from session 4", app_mod.AIRPLANE_OFF_APPLE,
-                                  "Apple on mobile data", app_mod.AIRPLANE_ON, "installed on session 5"])
-
-    def test_said_at_the_end(self):
+        def install_(s, identity, payloads, ticket):
+            if self.refuse[0] and ticket.startswith(b"kept"):
+                raise jit.JitError("the device refused it")
+            self.events.append("installed on %s with %s" % (s, ticket.decode()))
+        jit.ddi_install = install_
         a = self.app
+        a.task_request = {"action": "jit"}
+        self.sessions = iter(range(1, 99))
+        a.device = lambda wait=True, airplane=False, force=False: "session %d" % next(self.sessions)
+        a.ask = lambda kind, title, message, options=(): self.events.append(title) or options[0]
+        a.i["setup"]["devmode"] = True
+        a._drop_session = lambda wait=True: None
 
-        def job(app):
-            app.airplane_asked = True
-            return "A is installed."
-        self.assertTrue(a.spawn("Installing A", {"action": "install"}, job))
-        for _ in range(100):
-            task = a.snapshot()["task"]
-            if task and task["done"]:
-                break
-            time.sleep(0.05)
-        self.assertEqual(task["step"], "A is installed. You can turn off Airplane Mode now.")
+        def wait_for(kind, step, ready, note=""):
+            # The user toggles Airplane Mode as each step asks.
+            self.events.append(kind)
+            self.net["cellular"] = kind == "airplane_off"
+            return False
+        a.wait_for = wait_for
+
+    def keep(self, nonce=b"nonce-1"):
+        self.jit.keep_ticket(self.identity, self.chip, nonce, b"kept-" + nonce)
+
+    def test_wifi_uses_the_ticket_kept(self):
+        self.net["wifi"] = True
+        self.keep()
+        self.assertEqual(self.in_task(self.app.jit_device), "session 2")
+        self.assertEqual(self.events[-1], "installed on session 1 with kept-nonce-1")
+        self.assertNotIn("Apple on Wi-Fi", self.events)
+        self.assertEqual(self.events[:2], ["Developer disk image", "files on mobile data"])
+
+    def test_the_nonce_changed(self):
+        self.net["wifi"] = True
+        self.keep(b"older")
+        self.assertEqual(self.in_task(self.app.jit_device), "session 2")
+        self.assertEqual(self.events[-2:], ["Apple on Wi-Fi", "installed on session 1 with ticket-nonce-1"])
+        # What Apple signed is kept: a second install with the same nonce needs no Apple.
+        self.events.clear()
+        self.in_task(self.app.jit_device)
+        self.assertEqual([e for e in self.events if e.startswith("Apple")], [])
+        self.assertEqual(self.jit.kept_ticket(self.identity, self.chip, b"nonce-1")[0], b"ticket-nonce-1")
+        # Another device, another image: no.
+        self.assertIsNone(self.jit.kept_ticket(self.identity, {"img4_chip_ecid": 1}, b"nonce-1"))
+        self.assertIsNone(self.jit.kept_ticket(dict(self.identity, **{"Cryptex1,Version": "27"}), self.chip, b"nonce-1"))
+
+    def test_the_kept_ticket_refused(self):
+        self.net["wifi"] = True
+        self.keep()
+        self.refuse[0] = True
+        self.in_task(self.app.jit_device)
+        self.assertEqual(self.events[-2:], ["Apple on Wi-Fi", "installed on session 1 with ticket-nonce-1"])
+        self.assertEqual(self.jit.kept_ticket(self.identity, self.chip, b"nonce-1")[0], b"ticket-nonce-1")
+
+    def test_airplane_mode_asks_nothing_and_goes_to_the_device(self):
+        self.net["cellular"] = False
+        self.kept[0] = True
+        self.keep()
+        self.assertEqual(self.in_task(self.app.jit_device), "session 2")
+        self.assertEqual(self.events, ["nonce from session 1", "installed on session 1 with kept-nonce-1"])
+        self.assertEqual(self.asked, [])
+
+    def test_mobile_data_in_the_waits_airplane_mode_asks_for(self):
+        self.assertEqual(self.in_task(self.app.jit_device), "session 3")
+        # The question, the files on mobile data, Airplane Mode on for the nonce, off for Apple, on for the install.
+        self.assertEqual(self.events, ["No Wi-Fi", "Developer disk image", "files on mobile data", "airplane_on",
+                                       "nonce from session 1", "airplane_off", "Apple on mobile data", "airplane_on",
+                                       "installed on session 2 with ticket-nonce-1", "airplane_on"])
+
+    def test_the_kept_ticket_saves_the_apple_step_in_airplane_mode(self):
+        a = self.app
+        a.on_mobile_data = True
+        self.kept[0] = True
+        self.net["cellular"] = False
+        self.keep()
+        self.in_task(a.jit_device)
+        self.assertEqual(self.events, ["airplane_on", "nonce from session 1", "installed on session 1 with kept-nonce-1",
+                                       "airplane_on"])
+
+    def test_airplane_mode_without_the_files(self):
+        # The first JIT, in Airplane Mode: off for the files, on again for a session of its own (the first one was
+        # dropped as Airplane Mode went off), off for Apple, on for the install.
+        self.net["cellular"] = False
+        self.in_task(self.app.jit_device)
+        self.assertEqual(self.events, ["airplane_off", "Developer disk image", "files on mobile data", "airplane_on",
+                                       "nonce from session 2", "airplane_off", "Apple on mobile data", "airplane_on",
+                                       "installed on session 3 with ticket-nonce-1", "airplane_on"])
+
+
+class AppIdHolders(unittest.TestCase):
+    def test_an_app_store_app_does_not_hold_baristores_app_id(self):
+        # Issue 63: YouTube from the App Store (com.google.ios.youtube) on the device, BariStore's own App ID for the
+        # IPA under it.
+        ids = [type("Id", (), {"identifier": i, "name": n, "expires": ""})()
+               for i, n in (("com.google.ios.youtube.TEAM1", "YouTube"), ("com.google.ios.youtube.TEAM1.share", "Share"),
+                            ("com.google.ios.youtube.widget", "Widget"))]
+        apps = [("com.google.ios.youtube", "YouTube")]
+        rows = {r["identifier"]: (r["app"], r["note"]) for r in app_mod.label_app_ids(ids, apps, [], "TEAM1")}
+        self.assertEqual(rows["com.google.ios.youtube.TEAM1"][0], "")
+        self.assertEqual(rows["com.google.ios.youtube.TEAM1.share"][0], "")
+        self.assertEqual(rows["com.google.ios.youtube.widget"], ("YouTube", "extension"))
+        # BariStore's own app under its App ID is still the holder, with its extension.
+        own = [("com.google.ios.youtube.TEAM1", "YouTube")]
+        rows = {r["identifier"]: r["app"] for r in app_mod.label_app_ids(ids, own, [], "TEAM1")}
+        self.assertEqual((rows["com.google.ios.youtube.TEAM1"], rows["com.google.ios.youtube.TEAM1.share"]),
+                         ("YouTube", "YouTube"))
 
 
 class Offline(unittest.TestCase):

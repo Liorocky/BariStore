@@ -196,7 +196,7 @@ def looped(wait):
     return got.get("TCP", False)
 
 
-def route(airplane=False):
+def route(airplane=False, force=False):
     """None when Wi-Fi and a loopback VPN are there, else which one is
     missing (NO_WIFI, NO_VPN). The loopback comes back on mobile data too,
     so Wi-Fi is asked first (`ifconfig`: netinfo.wifi_joined), and at once:
@@ -204,10 +204,12 @@ def route(airplane=False):
     only network (1.4.0-alpha.1 tried it there; the owner had it taken out,
     a Shortcut's answer must come at once). With `airplane` (JIT), Airplane
     Mode will do as well, as StikDebug says ("Wi-Fi or Airplane Mode"): no
-    Wi-Fi address and no mobile data either."""
+    Wi-Fi address and no mobile data either. `force`: the user said Airplane
+    Mode is on (its Check), the interfaces are not believed: only the
+    loopback VPN is asked."""
     if override_endpoint():
         return None
-    if netinfo.wifi_joined() is False and not (airplane and netinfo.cellular_up() is False):
+    if not force and netinfo.wifi_joined() is False and not (airplane and netinfo.cellular_up() is False):
         log("device: not on Wi-Fi (no en interface has an IPv4 address)%s" % (", and mobile data is on" if airplane else ""))
         return NO_WIFI_JIT if airplane else NO_WIFI
     # Asked again for VPN_WAIT seconds: back in the foreground the first try

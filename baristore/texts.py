@@ -114,8 +114,20 @@ def tr(text, code=None):
     whole = _one(text, code)
     if whole is not None:
         return whole
-    parts = re.split(r'(?<=[.!?])(\s+)(?=[A-Z"(])', text)
-    out = [p if i % 2 else (_one(p, code) or p) for i, p in enumerate(parts)]
+    # From each sentence the longest run of sentences that is a key, else the sentence alone.
+    bits = re.split(r'(?<=[.!?])(\s+)(?=[A-Z"(])', text)
+    out, i = [], 0
+    while i < len(bits):
+        end = len(bits) - 1 - (len(bits) - 1 - i) % 2
+        found = None
+        while end >= i and found is None:
+            found = _one("".join(bits[i:end + 1]), code)
+            end -= 2
+        end += 2
+        out.append(found or bits[i])
+        if end + 1 < len(bits):
+            out.append(bits[end + 1])
+        i = end + 2
     # Chinese and Japanese put no space after their 。
     return "".join("" if i % 2 and p == " " and re.search(r"[。！？]$", out[i - 1]) else p for i, p in enumerate(out))
 

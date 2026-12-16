@@ -211,7 +211,7 @@ function alertHtml(a) {
 function questionHtml(q) {
   const code = q.kind === "code";
   const buttons = q.kind === "choice"
-    ? q.options.map((o) => `<button class="${o === "Cancel" ? "" : "main"}" data-v="${esc(o)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(o))}</button>`).join("")
+    ? q.options.map((o) => `<button class="${o === "Cancel" || o === "Try again" ? "" : "main"}" data-v="${esc(o)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(o))}</button>`).join("")
     : `<button class="main" onclick="answer(${q.id}, $('#answer').value)">${t("Continue")}</button>
        ${code ? (q.options || []).map((o) => { const [v, l] = o.split("\t"); return `<button data-v="${esc(v)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(l || v))}</button>`; }).join("") : ""}
        <button onclick="answer(${q.id}, null)">${t("Cancel")}</button>`;
@@ -274,7 +274,9 @@ function hudHtml(task) {
         <button class="btn ${task.error && task.retry || task.next ? "sec" : ""}" onclick="act('dismiss')">${task.error ? t("Close") : t("Done")}</button></div></div>`;
   }
   return `<div class="hud">${app ? taskRing(task, 96, iconHtml(app, "i64")) : taskRing(task, 56, "")}<b dir="auto">${esc(tr(task.title))}</b>
-    <div class="msg">${esc(tr(task.step || "Working…"))}</div>
+    <div class="msg${task.wait ? " pulse" : ""}">${esc(tr(task.step || "Working…"))}</div>
+    ${task.note ? `<div class="msg">${esc(tr(task.note))}</div>` : ""}
+    ${task.wait ? `<div class="acts"><button class="btn" onclick="act('wait_check')">${t("Check")}</button></div>` : ""}
     ${offerPip ? `<div class="acts"><button class="btn sec" onclick="startPip(pipKind())">${t("Show Picture in Picture")}</button>
       <div class="muted small">${t("It keeps BariStore running while you are in another app.")}</div></div>` : ""}
     <div class="acts"><button class="btn sec" onclick="cancelTask()"${task.cancelling ? " disabled" : ""}>${task.cancelling ? t("Cancelling…") : t("Cancel")}</button></div></div>`;

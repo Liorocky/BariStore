@@ -345,6 +345,37 @@ class BridgeTest(unittest.TestCase):
         self.rt.lines.append((now + 2, "We received an URL in openURLContexts: ashell://baristore%20open%20y"))
         self.assertEqual(len(self.b.links()), 1)
 
+    def test_the_test_line_read_back_late(self):
+        # The unified log takes a line in asynchronously: the mark shows up at the fourth look.
+        self.b.read_delay = 0
+        looks = []
+        late = self.rt.log_lines
+
+        def log_lines(store, since, word):
+            looks.append(word)
+            return late(store, since, word) if len(looks) >= 4 else []
+        self.rt.log_lines = log_lines
+        self.assertTrue(self.b.watch_links())
+        self.assertEqual(len(looks), 4)
+        self.assertTrue(self.b.state()["links"])
+        self.assertTrue(self.b.watch_links())           # works already: no second test
+        self.assertEqual(len(looks), 4)
+
+    def test_the_test_line_never_read_back_says_how_long(self):
+        from baristore import log as log_mod
+        self.b.read_delay, self.b.read_tries = 0, 3
+        self.rt.log_lines = lambda store, since, word: []
+        self.assertFalse(self.b.watch_links())
+        self.assertIn("not read back in 3 looks", "\n".join(log_mod.recent()))
+        self.assertFalse(self.b.state()["links"])
+        self.rt.log_lines = type(self.rt).log_lines.__get__(self.rt)
+        self.assertTrue(self.b.watch_links())           # a later test works
+
+    def test_shown_is_none_when_it_cannot_tell(self):
+        self.assertTrue(self.b.start(URL))
+        self.rt.stuck = True
+        self.assertIsNone(self.b.shown())
+
     def test_no_log(self):
         self.rt.has_log = False
         self.assertFalse(self.b.watch_links())

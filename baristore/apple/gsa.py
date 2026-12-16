@@ -636,7 +636,7 @@ def app_token(gs, account):
     if token is None:
         raise Refused("the app token is not a plist")
     if token.get("status-code") != 200:
-        raise Refused("app token refused: %r" % token)
+        raise Refused("app token refused: status %s" % token.get("status-code"))
     entry = (token.get("t") or {}).get(app) if isinstance(token.get("t"), dict) else None
     if not isinstance(entry, dict):
         raise Refused("no xcode token")

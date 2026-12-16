@@ -197,7 +197,7 @@ class Announcer:
     def _paired(self, peer):
         self.peer = peer
         self.record = identity.PairingRecord(self.identity, peer)
-        self.log("paired with %s (%s) in %.1f s" % (peer.name, peer.model, time.time() - self.started))
+        self.log("paired with %s in %.1f s" % (peer.model, time.time() - self.started))
         self._set("paired", peer.name)
         self.stop_flag.set()
 

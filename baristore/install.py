@@ -441,7 +441,7 @@ def certificate(portal, team, ask):
     if pick not in labels:
         raise InstallError("Cancelled: no certificate was revoked.")
     c = certs[labels.index(pick)]
-    log("install: revoking certificate %s (%s)" % (c.serial, c.name))
+    log("install: revoking certificate %s" % c.serial)
     portal.revoke(team, c.serial)
     return portal.certificate(team)
 

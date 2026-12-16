@@ -274,6 +274,13 @@ class Web(unittest.TestCase):
         self.assertEqual(opened, ["livecontainer://install?url=https%3A%2F%2Fs.example%2Fx.ipa",
                                   "livecontainer://source?url=https%3A%2F%2Fs.example%2Fs.json"])
 
+    def test_check_wakes_a_wait(self):
+        # The task square's Check wakes the wait the task is in.
+        self.assertFalse(self.app.checked.is_set())
+        self.assertTrue(self.action(action="wait_check")["ok"])
+        self.assertTrue(self.app.checked.is_set())
+        self.app.checked.clear()
+
     def test_certificates_kept_for_offline(self):
         # The list Apple gave last shows off Wi-Fi too (1.4.0-alpha.5); signing
         # out forgets it.
@@ -430,6 +437,43 @@ class Web(unittest.TestCase):
             for name in ("account.plist", "team", "baristore.log"):
                 os.remove(state.path(name))
 
+    def test_log_is_public(self):
+        from types import SimpleNamespace
+        from baristore import doctor
+        from baristore.apple import gsa
+        gsa.Account(email="Jane.Doe@Example.com", first_name="Jane", last_name="Doe").save()
+        state.write_private(state.path("team"), "ABCDE12345\nAcme Studio\nfree")
+        udid = "00008110-001A2B3C4D5E6F78"
+        saved = doctor.flow.load_record, doctor.enterprise.load_all
+        doctor.flow.load_record = lambda: SimpleNamespace(peer=SimpleNamespace(name="Kitchen Phone", model="iPhone14,5",
+                                                                               udid=udid))
+        doctor.enterprise.load_all = lambda: [SimpleNamespace(name="Big Corp Distribution", team="ZZZZZ99999",
+                                                              team_name="Big Corp Ltd")]
+        home = os.path.expanduser("~")
+        secrets = ["jane.doe@example.com", "Jane", "ABCDE12345", "Acme Studio", "Kitchen Phone", udid, "stranger@mail.org",
+                   "user:pass", "token=abc123", home + "/Documents", "Big Corp", "ZZZZZ99999"]
+        try:
+            with open(state.path("baristore.log"), "w") as f:
+                f.write("pair: JANE.DOE@EXAMPLE.COM is Jane of Acme Studio\n"
+                        "install: com.example.app.ABCDE12345 on Kitchen Phone %s\n"
+                        "cert: Big Corp Distribution of Big Corp Ltd, ZZZZZ99999\n"
+                        "mail stranger@mail.org\n"
+                        "store: https://user:pass@example.com/apps/list.json?token=abc123#frag\n"
+                        "Traceback: File \"%s/Documents/x.py\", line 3; Developer Mode\n" % (udid, home))
+            for text in (doctor.report(self.app, False), doctor.issue(self.app, "bug", "It stops", "Jane", True)[1]):
+                for secret in secrets:
+                    self.assertNotIn(secret, text.replace("[hidden]", ""))
+                    self.assertNotIn(secret.lower(), text.lower().replace("[hidden]", ""))
+                self.assertIn("https://example.com/apps/list.json?…", text)
+                self.assertIn("[hidden]", text)
+                self.assertIn("[email]", text)
+                self.assertIn("~/Documents/x.py", text)
+                self.assertIn("Developer Mode", text)
+        finally:
+            doctor.flow.load_record, doctor.enterprise.load_all = saved
+            for name in ("account.plist", "team", "baristore.log"):
+                os.remove(state.path(name))
+
     def test_languages(self):
         # The page's catalogs, under the key like the page; no other file of the package.
         r, data = self.request("GET", "/%s/lang/tr.json" % KEY)
@@ -558,14 +602,22 @@ class Web(unittest.TestCase):
             # The exit screen hidden: a reload (the page asks again) or a-Shell going away (its window keeps the
             # web view) does not quit; the terminal in front of it does.
             self.quit.clear()
+            self.web.left_look = 0.05
+            # A reload: the page asks for the state while shown.
             self.request("POST", "/%s/api/hidden?quit" % KEY, b"")
-            time.sleep(0.3)
             self.request("GET", "/%s/api/state" % KEY)
-            self.assertFalse(self.quit.wait(1.5))
+            time.sleep(0.5)
+            self.assertFalse(self.quit.is_set())
+            # a-Shell went away: its window keeps the web view, in its window.
             self.request("POST", "/%s/api/hidden?quit" % KEY, b"")
-            self.assertFalse(self.quit.wait(1.5))
+            time.sleep(0.6)
+            self.assertFalse(self.quit.is_set())
+            # The terminal in front: out of its window, and the hidden page goes on polling every 0.9 s.
             b.terminal_away = False
             self.request("POST", "/%s/api/hidden?quit" % KEY, b"")
+            for _ in range(3):
+                self.request("GET", "/%s/api/state?hidden" % KEY)
+                time.sleep(0.02)
             self.assertTrue(self.quit.wait(10))
             self.assertEqual(b.calls[-1], ("stop", True))
             self.web.quitting = False
@@ -576,6 +628,35 @@ class Web(unittest.TestCase):
         finally:
             self.web.bridge = saved
             self.quit.clear()
+
+    def test_leaving_the_exit_screen_without_certainty_or_with_a_failure(self):
+        class Bridge:
+            on = True
+            answer = None
+            calls = []
+
+            def shown(self):
+                return self.answer
+
+            def stop(self, to_terminal=False):
+                raise RuntimeError("the main thread")
+        w = web.Web(self.app, 0, KEY, threading.Event().set, Bridge())
+        w.left_look = 0.01
+        done = threading.Event()
+        w.quit = done.set
+        w.quit_if_left(time.time())                     # the bridge cannot tell: stays
+        self.assertFalse(w.quitting)
+        w.bridge.answer = True
+        w.quit_if_left(time.time())                     # in a window all along: stays
+        self.assertFalse(w.quitting)
+        w.bridge.answer = False
+        w.quit_if_left(time.time())
+        self.assertTrue(w.quitting)
+        self.assertTrue(done.wait(10))                  # the bridge failed meanwhile: the command still ends
+        w.bridge.on = False
+        w.quitting = False
+        w.quit_if_left(time.time())                     # no bridge: runs on
+        self.assertFalse(w.quitting)
 
     def test_watch_makes_a_hung_listener_again(self):
         # A listener that takes connections but never answers (each check hangs until its timeout).

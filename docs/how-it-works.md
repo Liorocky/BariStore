@@ -104,20 +104,23 @@ worse).
   (each page is a layer of its own, kept with its scroll). A finger a little off, up or down, does not move it.
   At a tab's home only the screen's left edge does something: WebKit's own swipe brings the exit screen ("Are
   you sure you want to quit BariStore?"), whose picture is made each time the page comes, so it is never white.
-  On it, red Quit at the left edge (swipe to the right, or tap): BariStore quits and a-Shell's terminal comes
-  back; green Go back at the right edge (swipe to the left, or tap): the store. Nothing moves while an alert, a
+  On it, a red half-circle, Quit, at the screen's left edge (swipe to the right, or tap): BariStore quits and
+  a-Shell's terminal comes back; a green one, Go back, at the right edge (swipe to the left from anywhere, the edge
+  too, or tap): the store. Nothing moves while an alert, a
   menu, a question or a task's square is open. BariStore's Python runs inside a-Shell's process, so `bridge.py`
   reaches the web view that shows the page through the Objective-C runtime (ctypes, on the main thread): it hides
   a-Shell's browser bar, clears a-Shell's history before the page (the exit screen is then the first entry, whose
-  edge swipe a-Shell takes to its terminal), turns WebKit's swipes off on a page (where the edge is the page's)
-  and back on at a tab's home, and puts all of it back when BariStore quits.
+  edge swipe a-Shell takes to its terminal), turns WebKit's swipes off on a page and on the exit screen (where the
+  edges are the page's, but the exit screen's left one, a-Shell's) and back on at a tab's home, and puts all of it
+  back when BariStore quits. What the page keeps for the session belongs to its run: BariStore started again
+  opens at Featured, never at an exit screen left from the run before.
 - **Coming back is the same every time** (the one protection against a white page): a-Shell loads the page again
   each time it comes in front. The page paints its background first, then draws what it kept for the session
   (the tab, its pages, where each was scrolled, BariStore's last state and catalog) before it asks BariStore for
   anything; the store makes its listener again at once after a stop, and loads a page that asks nothing within
   1.5 s again.
-- **Help** (Options › Help): a report opens on GitHub with the log, which leaves out passwords, tokens, keys, the
-  Apple ID, names and the device's name; before it goes the page says "Logs are being sent" (Continue or Cancel),
+- **Help** (Options › Help): a report opens on GitHub with the log. The log (Log page, `baristore log`, report) leaves out
+  passwords, tokens, keys, the Apple ID, names, team, device's name and UDID, certificates, emails, URL queries and home paths; before it goes the page says "Logs are being sent" (Continue or Cancel),
   and with Send logs off it says the logs are off and offers to turn them on.
 
 ## Behind other apps: Picture in Picture
@@ -157,13 +160,15 @@ en0, on some devices en2; a-Shell can run it at any time, so joining Wi-Fi later
 a datagram from a port of its own to that same port at `10.7.0.1` and a TCP connection to `10.7.0.1` on the port
 of a listener of its own: either comes back only through a loopback VPN.
 
-**Off Wi-Fi.** On mobile data the VPN answers but the device takes no new connection. A task started on the page
-asks once: join Wi-Fi, or **Continue on mobile data**. Then BariStore does everything with Apple and the downloads
-on mobile data (several apps are all signed first), asks you to turn on **Airplane Mode** for the step on the
-device (the loopback VPN still carries it there), waits for it, installs, and says Airplane Mode can go off. JIT
-asks the same with **Continue in Airplane Mode**; after a restart of the device Apple signs its disk image again,
-so BariStore reads what Apple signs in Airplane Mode, asks you to turn it off for Apple (mobile data), then on
-again to install it. Pairing, the Shortcuts and BariStore's own checks ask for Wi-Fi.
+**Off Wi-Fi.** On mobile data the VPN answers but the device takes no new connection; in Airplane Mode it does,
+and Apple cannot be reached. A task started on the page asks once: **No Wi-Fi**, join Wi-Fi or **Continue on
+mobile data** (Try again looks for Wi-Fi again). Then BariStore does everything with Apple and the downloads on
+mobile data (several apps are all signed first), asks you to **turn on Airplane Mode** for the step on the device
+(the loopback VPN still carries it there), waits for it (or for **Check**, if it is not noticed), installs, and
+says Airplane Mode can go off. A step that needs the internet again in Airplane Mode (a follow-up such as giving
+LiveContainer its certificate, when Apple must be asked) asks you to **turn off Airplane Mode** first. JIT in
+Airplane Mode asks nothing: the device is reached as it is. Pairing, the Shortcuts and BariStore's own checks ask
+for Wi-Fi (pairing cannot work without it: § Pairing).
 
 ## Pairing
 
@@ -322,10 +327,10 @@ closes the new one. The `test` branch alone has a page of test links, `docs/dev/
 ## JIT
 
 1. The Developer Disk Image is installed as a cryptex (iOS 26.4 and later): downloaded once, personalised for the
-   device by Apple's signing server, installed by cryptexd. iOS forgets it at each restart, and Apple signs it for
-   that start only (the device's nonce): after a restart it is signed and installed again (not downloaded). On
-   Wi-Fi that is one step; off it the device answers in Airplane Mode only, so the nonce is read in it, Apple
-   asked on mobile data, and the image installed in Airplane Mode again.
+   device by Apple's signing server (its nonce), installed by cryptexd. iOS forgets it at each restart. BariStore
+   keeps Apple's ticket with the nonce, the device and the image it was made for, and installs the image again
+   with it while they are the same, with no Apple (untested on device: whether the nonce stays across restarts;
+   the log says which). Else Apple signs it anew: off Wi-Fi that is Airplane Mode off for Apple and on again.
 2. CoreDevice's app service launches the app.
 3. debugserver attaches. Without TXM (before iOS 26, and older devices on iOS 26) that is all JIT needs: it
    detaches at once and the app makes its pages itself. With TXM the app asks the debugger for every region of

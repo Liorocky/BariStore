@@ -1,8 +1,11 @@
 """Options › Help › Log: one block of plain text to paste when something
 fails, with the recent log; "Run checks" adds network, tunnel and sign-in
-checks. Never contains the password, tokens, keys or the pairing record; the
-email and UDID are shortened. Options › Help › Report a problem and Request
-or suggestion make a GitHub issue of it (`issue`)."""
+checks. Made public by `public` (the log is posted in issues): no password,
+token, key or pairing record, no Apple ID, name, team, device name or UDID,
+certificate name, email address, URL user, query or fragment, home or
+app-container path; a public Wi-Fi or VPN address cut short. Options › Help ›
+Report a problem and Request or suggestion make a GitHub issue of it
+(`issue`)."""
 
 import os
 import platform
@@ -11,7 +14,7 @@ import re
 import time
 import urllib.parse
 
-from . import VERSION, ashell, install, state, store
+from . import VERSION, ashell, enterprise, install, state, store
 from .apple import anisette, gsa
 from .device import services, session
 from .pairing import flow, netinfo
@@ -61,6 +64,10 @@ def _versions():
 
 
 def report(app, checks):
+    return public(app, _report(app, checks))
+
+
+def _report(app, checks):
     out = ["BariStore %s %s" % (VERSION, "checks" if checks else "log")]
     add = lambda k, v: out.append("%-11s %s" % (k, v))
     add("a-Shell", "%s %s" % (os.environ.get("APPNAME", "no"), os.environ.get("APPVERSION", "")) if ashell.is_ashell()
@@ -70,9 +77,9 @@ def report(app, checks):
     add("home", state.home())
     info = netinfo.discover()
     wifi = info.get("wifi") or {}
-    add("Wi-Fi", "%s on %s" % (wifi.get("addr"), wifi.get("iface")) if wifi else "not joined")
+    add("Wi-Fi", "%s on %s" % (netinfo.shown(wifi["addr"]), wifi.get("iface")) if wifi else "not joined")
     vpn = info.get("vpn")
-    add("VPN", "%s on %s" % (vpn["addr"], vpn["iface"]) if vpn else "no tunnel seen")
+    add("VPN", "%s on %s" % (netinfo.shown(vpn["addr"]), vpn["iface"]) if vpn else "no tunnel seen")
     for k, v in netinfo.summary():
         add(k, v)
     add("DNS", dns())
@@ -86,7 +93,7 @@ def report(app, checks):
             add("pairing svc", str(e))
     record = flow.load_record()
     if record:
-        add("pairing", "yes, %s (%s), udid %s" % (record.peer.name, record.peer.model, short(record.peer.udid, 8)))
+        add("pairing", "yes, %s, udid %s" % (record.peer.model, short(record.peer.udid, 8)))
         if checks and why is None:
             try:
                 s = app.device()
@@ -97,7 +104,7 @@ def report(app, checks):
     else:
         add("pairing", "none yet")
     account = gsa.Account.load()
-    add("Apple ID", "%s (token fresh: %s)" % (short(account.email, 3), account.token_fresh()) if account
+    add("Apple ID", "signed in (token fresh: %s)" % account.token_fresh() if account
         else "not signed in")
     team = state.read_text("team").splitlines()
     add("team", "%s%s" % (team[0] if team else "-", " (%s)" % team[2] if len(team) > 2 else ""))
@@ -140,29 +147,51 @@ def environment():
     return " · ".join(x.strip() for x in ("BariStore " + VERSION, shell, platform.machine(), ios and "iOS " + ios) if x)
 
 
-def private_words():
-    """What an issue must not show: the Apple ID, its owner's name and its
-    team's, the device's name (unless it is only its kind)."""
+def private_words(app):
+    """What a log must not show: the Apple ID, its owner's names and its
+    team's, the device's name and UDID (a name that is only its kind stays),
+    the added certificates' names and teams."""
     words = []
     account = gsa.Account.load()
     if account:
-        words.append(account.email)
+        words += [account.email, account.first_name, account.last_name]
         if account.first_name and account.last_name:
             words.append("%s %s" % (account.first_name, account.last_name))
-    team = state.read_text("team").splitlines()
-    if len(team) > 1:
-        words.append(team[1])
+    words += state.read_text("team").splitlines()[:2]
     record = flow.load_record()
-    if record and record.peer.name.strip().lower() not in GENERIC:
-        words.append(record.peer.name)
-    return sorted({w.strip() for w in words if len(w.strip()) >= 3}, key=len, reverse=True)
+    if record:
+        words += [record.peer.name, record.peer.udid]
+    setup = app.i["setup"]
+    words += [setup["device_name"], setup["udid"]]
+    try:
+        for c in enterprise.load_all():
+            words += [c.name, c.team, c.team_name]
+    except OSError:         # a 1.3.x certificate not moved: the log is still shown
+        pass
+    return sorted({w.strip() for w in words if isinstance(w, str) and len(w.strip()) >= 3
+                   and w.strip().lower() not in GENERIC | {"certificate"}}, key=len, reverse=True)
 
 
 def redact(text, words):
     """`words` taken out where they stand as words ("Dev" stays in
-    "Developer")."""
+    "Developer"), whatever their case."""
     for w in words:
-        text = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(w), "[hidden]", text)
+        text = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(w), "[hidden]", text, flags=re.IGNORECASE)
+    return text
+
+
+def public(app, text):
+    """`text` as it may be posted: the private words, emails, URLs' users,
+    queries and fragments, and the home and app-container paths taken out."""
+    text = redact(text, private_words(app))
+    text = re.sub(r"(\w+://)[^\s/?#]*@", r"\1", text)
+    text = re.sub(r"(\w+://[^\s?#]*)[?#][^\s\"'<>)]*", "\\1?…", text)
+    text = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[email]", text)
+    text = re.sub(r"/(?:private/)?var/containers/Bundle/Application/[0-9A-Fa-f-]+", "<app>", text)
+    home = os.path.expanduser("~")
+    for h in sorted({home, os.path.realpath(home)}, key=len, reverse=True):
+        if len(h) > 1:
+            text = text.replace(h, "~")
     return text
 
 
@@ -174,12 +203,12 @@ def issue(app, kind, title, text, logs, photos=0):
     title is marked as issue #22's was; GitHub takes the labels only from
     those who may set them. `photos`: how many the page copied, to be pasted
     where the issue says."""
-    words = private_words()
+    words = private_words(app)
     title = redact(" ".join(title.split()) or " ".join(text.split())[:80], words)
     title = ("[Bug] " if kind == "bug" else "[Feature Request] ") + title
     pasted = ("\n\n" + (PHOTO if photos == 1 else PHOTOS % photos)) if photos else ""
     head = "%s%s\n\n%s" % (redact(text.strip(), words), pasted, environment())
-    log = redact(report(app, False), words).splitlines() if kind == "bug" and logs else []
+    log = report(app, False).splitlines() if kind == "bug" and logs else []
 
     def body(lines):
         return "%s\n\n<details><summary>Log</summary>\n\n```\n%s\n```\n</details>" % (head, "\n".join(lines)) \

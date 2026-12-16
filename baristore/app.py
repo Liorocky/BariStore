@@ -20,14 +20,17 @@ from .sign import bundle, p12
 
 DEVMODE_OFF = "Developer Mode is off. Turn it on in Settings › Privacy & Security, then try again."
 CANCELLED = "Cancelled."
-# Off Wi-Fi on mobile data (S27).
-MOBILE_DATA = ("Join Wi-Fi, or go on on mobile data: BariStore talks to Apple and downloads there, then asks you to "
-               "turn on Airplane Mode for the step on this device.")
-MOBILE_DATA_JIT = "Join Wi-Fi, or go on in Airplane Mode: JIT works in it, and BariStore asks you to turn it on."
-AIRPLANE_ON = "Turn on Airplane Mode: BariStore goes on with this device in it."
+# Off Wi-Fi on mobile data (S27): Apple and downloads there, the device in Airplane Mode, each wait one the user acts on.
+MOBILE_DATA = "Join Wi-Fi, or continue on mobile data."
+WAIT_ON = "Turn on Airplane Mode."
+WAIT_OFF = "Turn off Airplane Mode."
+WAIT_VPN = "Connect the loopback VPN."
+NOT_REACHABLE = "Not reachable yet."
 AIRPLANE_OFF = "You can turn off Airplane Mode now."
-AIRPLANE_OFF_APPLE = ("Turn off Airplane Mode: after each restart of this device Apple signs its developer disk image "
-                      "for JIT again, on mobile data.")
+PAIR_WIFI = "Pairing needs Wi-Fi. Join Wi-Fi and try again."
+MOBILE_KEPT = 600       # seconds the answer "Continue on mobile data" is kept after its task, for a follow-up
+WAIT_POLL = 1.0         # seconds between looks at the network in a wait
+VPN_BACK = 15           # seconds the loopback VPN is waited for silently after Airplane Mode changes
 # A refresh never changes an app's version (issue 56, the owner's S23).
 NOT_LISTED = "The installed version is no longer in its source: update it."
 ON_WIFI = "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi."
@@ -253,7 +256,9 @@ class App:
         self.task_request = {}
         self.uncancellable = False      # iOS installs what it was sent: Cancel waits for it (check_cancel)
         self.on_mobile_data = None      # the task's answer to No Wi-Fi (mobile_data); None: not asked
-        self.airplane_asked = False     # the task asked for Airplane Mode: its end says it can go off
+        self.mobile_until = 0.0         # until when (monotonic) a follow-up takes that answer as given
+        self.checked = threading.Event()        # the page's Check: a wait the user acts on looks at once
+        self.cert_kept = None           # (team id, certificate) Apple gave this run, which an install verified
         self.read_once = threading.Event()      # the sources were read since the start (a link's app waits: E5)
         self.link_seq = 0
         flow.adopt_lab_pairing()
@@ -396,13 +401,16 @@ class App:
         def run():
             started = time.time()
             self.cancelled.clear()
+            remembered = time.monotonic() < self.mobile_until and self.page_task(retry) and \
+                netinfo.wifi_joined() is False
             try:
                 with self.lock:
                     # "action": what the page asked for (its Picture in Picture follows pair and lc_install_local);
                     # "app": the app it is about, whose icon the page shows with the task.
                     asked = retry if isinstance(retry, dict) else {}
                     self.task_request = dict(asked)     # what a follow-up sends again (offer_beside); not shown
-                    self.on_mobile_data, self.airplane_asked = None, False
+                    self.on_mobile_data = True if remembered else None
+                    self.checked.clear()
                     self.i["task"] = {"title": title, "step": "", "progress": None, "error": "", "done": False,
                                       "retry": None, "next": None, "action": _text(asked.get("action")),
                                       "app": _text(asked.get("bundle_id")) or _text(asked.get("key"))}
@@ -425,7 +433,9 @@ class App:
                 prune_files()
                 hold = held.last()
                 hold = hold if hold and hold.at > started else None
-                if self.airplane_asked:
+                if self.on_mobile_data:
+                    self.mobile_until = time.monotonic() + MOBILE_KEPT
+                if self.on_mobile_data and netinfo.wifi_joined() is False and netinfo.cellular_up() is False:
                     if error is None:
                         result = ("%s %s" % (result or "", AIRPLANE_OFF)).strip()
                     else:
@@ -496,6 +506,7 @@ class App:
         waits on is answered Cancel); waits up to `wait` seconds for it to
         end. Whether no task runs now."""
         self.cancelled.set()
+        self.checked.set()
         with self.lock:
             if self.i["task"] and not self.i["task"]["done"] and self.busy():
                 self.i["task"]["cancelling"] = True
@@ -528,54 +539,148 @@ class App:
 
     # --- device ------------------------------------------------------------------------------
 
-    def check_route(self, airplane=False):
+    def check_route(self, airplane=False, force=False):
         """Wi-Fi (or Airplane Mode, with `airplane`: JIT) and the loopback VPN,
         noted for setup's first step."""
-        why = session_mod.route(airplane)
+        why = session_mod.route(airplane, force)
         with self.lock:
             self.i["setup"]["vpn"] = why is None
         if why:
             raise TaskError(why)
 
+    @staticmethod
+    def page_task(asked):
+        """Whether `asked` (a task's request) is one the page started: a
+        Shortcut's command and an overridden endpoint ask for Wi-Fi."""
+        return bool(isinstance(asked, dict) and asked.get("action") and not asked.get("command")
+                    and not session_mod.override_endpoint())
+
     def mobile_data(self, jit=False):
-        """Off Wi-Fi with mobile data on, a task the page started asks once
-        whether to go on there (S27): Apple and downloads on mobile data, the
-        device (which takes no new connection there) in Airplane Mode, where
-        the loopback VPN still carries it (the owner saw it work). Shortcuts,
-        commands and the page's own checks ask for Wi-Fi; pairing too (it
-        does not come here). Cancel: the answer asks for Wi-Fi."""
+        """Off Wi-Fi a task the page started asks once whether to go on on
+        mobile data (S27): Apple and downloads there, the device (which takes
+        no new connection there) in Airplane Mode, where the loopback VPN
+        still carries it (the owner saw it work). Try again looks for Wi-Fi
+        again, Cancel ends the task. JIT in Airplane Mode asks nothing: the
+        device is reached as it is. Shortcuts, commands and the page's own
+        checks ask for Wi-Fi; pairing too (it does not come here)."""
         if self.on_mobile_data is not None:
             return self.on_mobile_data
-        asked = self.task_request
-        if not asked.get("action") or asked.get("command") or session_mod.override_endpoint() or \
-                netinfo.wifi_joined() is not False or netinfo.cellular_up() is not True:
+        if not self.page_task(self.task_request):
             return False
-        options = ["Continue in Airplane Mode" if jit else "Continue on mobile data", "Cancel"]
-        if self.ask("choice", "No Wi-Fi", MOBILE_DATA_JIT if jit else MOBILE_DATA, options) != options[0]:
-            raise TaskError(session_mod.NO_WIFI_JIT if jit else session_mod.NO_WIFI)
-        log("network: off Wi-Fi: the task goes on on mobile data, the device in Airplane Mode")
+        options = ["Continue on mobile data", "Try again", "Cancel"]
+        while netinfo.wifi_joined() is False:
+            if jit and netinfo.cellular_up() is False:
+                return False
+            answer = self.ask("choice", "No Wi-Fi", MOBILE_DATA, options)
+            if answer == options[0]:
+                log("network: off Wi-Fi: the task goes on on mobile data, the device in Airplane Mode")
+                self.on_mobile_data = True
+                return True
+            if answer != options[1]:
+                raise Cancelled()
+            self.check_cancel()
+        return False
+
+    def wait_for(self, kind, step, ready, note=""):
+        """A wait the user acts on (`kind`: airplane_on, airplane_off, vpn; the
+        page shows `step` with Check): until `ready()` (looked at every
+        WAIT_POLL seconds) or the page's Check, which says True. Cancel is
+        heard."""
+        self.step(step)
+        self.checked.clear()        # a Check tapped twice before is not this wait's
+        with self.lock:
+            t = self._task()
+            t["wait"], t["note"] = kind, note
+        try:
+            while True:
+                self.check_cancel()
+                if ready():
+                    return False
+                if self.checked.wait(WAIT_POLL):
+                    self.checked.clear()
+                    self.check_cancel()
+                    log("network: Check: %s" % kind)
+                    return True
+        finally:
+            with self.lock:
+                t = self.i["task"]
+                if t:
+                    t["wait"], t["note"] = "", ""
+
+    def wait_check(self):
+        """The page's Check: the wait the task is in looks at once."""
+        self.checked.set()
+
+    def online(self, need=False):
+        """Before a step that needs the internet, on a task that went on off
+        Wi-Fi (`need`: a JIT task off Wi-Fi that needs Apple): Airplane Mode
+        off, asked for and waited for, the device's session dropped (it does
+        not last it). Whether it was."""
+        if not (self.on_mobile_data or need) or threading.current_thread().name != "task" or \
+                not self.page_task(self.task_request):
+            return False
+        if netinfo.wifi_joined() is not False or netinfo.cellular_up() is not False:
+            return False
         self.on_mobile_data = True
+        self._drop_session()
+        forced = self.wait_for("airplane_off", WAIT_OFF,
+                               lambda: netinfo.cellular_up() is True or bool(netinfo.wifi_joined()))
+        log("network: Airplane Mode is off: the internet")
+        if not forced:
+            self.interruptible_sleep(2)     # the data connection, a moment after the radio
         return True
+
+    def interruptible_sleep(self, secs):
+        end = time.monotonic() + secs
+        while time.monotonic() < end:
+            self.check_cancel()
+            time.sleep(min(0.25, max(end - time.monotonic(), 0)))
 
     def airplane(self):
         """The device on mobile data (S27): Airplane Mode asked for and
-        waited for (Wi-Fi joined meanwhile will do), then reached; the answer
-        then says Airplane Mode can go off (spawn)."""
-        self.step(AIRPLANE_ON)
-        while netinfo.cellular_up() is not False and not netinfo.wifi_joined():
-            self.check_cancel()
-            time.sleep(1)
-        log("network: Airplane Mode is on (or Wi-Fi joined): the device's step")
-        self.airplane_asked = True
-        return self.device(airplane=True)
+        waited for (Wi-Fi joined meanwhile will do; the page's Check says it
+        is on), the loopback VPN waited for (it reconnects), then reached. A
+        Check whose device cannot be reached stays in the wait with a
+        line saying so."""
+        note = ""
+        while True:
+            forced = self.wait_for("airplane_on", WAIT_ON,
+                                   lambda: bool(netinfo.wifi_joined()) or netinfo.cellular_up() is False, note)
+            log("network: Airplane Mode is on (or Wi-Fi joined): the device's step")
+            self.vpn_back()
+            try:
+                return self.device(airplane=True, force=forced)
+            except (TaskError, session_mod.OpenError, OSError, TimeoutError) as e:
+                if not forced:
+                    raise
+                log("network: the device did not answer after Check: %s" % e)
+                note = NOT_REACHABLE
 
-    def device(self, wait=True, airplane=False):
+    def vpn_back(self):
+        """The loopback VPN reconnects after Airplane Mode changes: waited for
+        silently, then as a wait of its own until it answers (Check asks at
+        once)."""
+        end = time.monotonic() + VPN_BACK
+        while not session_mod.looped(0.6):
+            if time.monotonic() >= end:
+                break
+            self.check_cancel()
+            time.sleep(0.3)
+        else:
+            return
+        log("network: the loopback VPN is not back after %d s" % VPN_BACK)
+        while True:
+            self.wait_for("vpn", WAIT_VPN, lambda: session_mod.looped(0.6))
+            if session_mod.looped(0.6):
+                return
+
+    def device(self, wait=True, airplane=False, force=False):
         """A live session (reused while it works), or a clear reason why not:
         Wi-Fi and the loopback VPN first, in a moment (`airplane`: Airplane Mode
         will do, for JIT). `wait` False (the page's check): while the device's
         pairing service is being looked for, says how far rather than
         waiting."""
-        self.check_route(airplane)
+        self.check_route(airplane, force)
         while not self.session_lock.acquire(timeout=0.5):
             pct = session_mod.searching()
             if not wait and pct is not None:
@@ -640,6 +745,9 @@ class App:
                 self.session_lock.release()
 
     def pair(self):
+        # The device takes the announcement on Wi-Fi alone (docs/pairing.md § 4): no mobile data option here.
+        if not session_mod.override_endpoint() and netinfo.wifi_joined() is False:
+            raise TaskError(PAIR_WIFI)
         # Pairing itself would work without the loopback VPN, but nothing after it would.
         self.step("Checking Wi-Fi and the loopback VPN")
         self.check_route()
@@ -695,7 +803,9 @@ class App:
         """The Apple ID's session: the one in use while its token is fresh,
         else the saved one with a new token (one the developer services
         refused is renewed). gsa.SessionEnded when Apple refuses it
-        (`run_job` asks for a sign-in then)."""
+        (`run_job` asks for a sign-in then). A task that went on off Wi-Fi
+        waits for the internet first (`online`)."""
+        self.online()
         with self.apple_lock:
             pair = self.apple_pair
             if pair and pair[1].token_fresh() and not pair[1].ended:
@@ -726,6 +836,7 @@ class App:
             return self.ask("code", "Verification code", prompt.message,
                             ["%s\t%s" % (v, label) for v, label in prompt.options])
 
+        self.online()
         self.step("Signing in to Apple")
         gs, account = gsa.login(email.strip(), password, ask, self.step, store.client())
         try:
@@ -1280,6 +1391,11 @@ class App:
             self.progress("Downloading %d of %d MB" % (done // 1000000, max(total, done) // 1000000), pct)
         return show
 
+    def fetch(self, v):
+        """A version's IPA downloaded (the internet first: `online`)."""
+        self.online()
+        return store.download(v, self.downloading())
+
     def asker(self):
         """Questions from install.py, shown as the page's choice sheet."""
         return lambda title, message, options: self.ask("choice", title, message, options)
@@ -1289,12 +1405,15 @@ class App:
         if job.shared[0] is None:
             job.shared[0] = install.shared(portal_mod.Portal(job.apple[0], job.apple[1]), job.team.id, job.udid,
                                            job.device_name, job.device_ids(self.i["device_apps"]), self.asker())
+            # What the install verified: LiveContainer's certificate right after needs no Apple (`signing_cert`).
+            if job.enterprise is None:
+                self.cert_kept = (job.team.id, job.shared[0].cert)
 
     def install_version(self, key, index, opts, reuse, signer=""):
         entry, v = self._version(key, index)
         job = self.job(signer)
         started = time.monotonic()
-        ipa_path = store.download(v, self.downloading())
+        ipa_path = self.fetch(v)
         log("install: downloaded in %.1f s" % (time.monotonic() - started))
         e = Installed(original_id=entry["bundle_id"], name=v.get("app_name") or entry["name"], version=v["version"],
                       source_url=v["url"],
@@ -1316,6 +1435,7 @@ class App:
         between pieces; then the app inside is read for its page, which shows
         it before anything is installed."""
         from . import icons
+        self.online()
         self.step("Downloading the IPA")
         d = state.path("ipas")
         os.makedirs(d, exist_ok=True)
@@ -1787,7 +1907,7 @@ class App:
         log("refresh: %s: its stored IPA was cleared: %s %s again from %s" % (
             e.name, e.ipa_version or e.version, "as listed" if listed else "from where it came", v["url"]))
         try:
-            path = store.download(v, self.downloading())
+            path = self.fetch(v)
         except RuntimeError as err:
             if listed:
                 raise
@@ -1884,7 +2004,7 @@ class App:
         if o is None:
             raise TaskError("Its source no longer offers it.")
         v = o[2]
-        path = store.download(v, self.downloading())
+        path = self.fetch(v)
         old, e.ipa_path = e.ipa_path, path
         e.version, e.source_url, e.version_date = v["version"], v["url"], v.get("date", "")
 
@@ -2163,7 +2283,7 @@ class App:
         except Exception as e:
             log("apps: the device's apps are unknown (%s)" % e)
         with self.lock:
-            self.i["app_ids"] = {"list": label_app_ids(ids, apps, install.installed()),
+            self.i["app_ids"] = {"list": label_app_ids(ids, apps, install.installed(), team.id),
                                  "left": max(portal_mod.FREE_APP_IDS - len(ids), 0), "max": portal_mod.FREE_APP_IDS,
                                  "free": team.free}
 
@@ -2190,6 +2310,7 @@ class App:
 
     def revoke_certificate(self, serial):
         apple = self.apple()
+        self.cert_kept = None
         self.step("Revoking the certificate")
         portal_mod.Portal(apple[0], apple[1]).revoke(self.team().id, serial)
         log("certificates: revoked %s" % serial)
@@ -2204,10 +2325,16 @@ class App:
             (certs[0] if certs and not self.signed_in() else None)
         if ent is not None:
             return portal_mod.DevCert(ent.cert_der, ent.key, ent.serial, "")
-        apple = self.apple()
         team = self.team()
+        kept = self.cert_kept
+        if kept and kept[0] == team.id and self.signed_in():
+            log("certificate: the one the last install verified is used, no Apple")
+            return kept[1]
+        apple = self.apple()
         self.step("Loading the signing certificate")
-        return install.certificate(portal_mod.Portal(apple[0], apple[1]), team.id, self.asker())
+        cert = install.certificate(portal_mod.Portal(apple[0], apple[1]), team.id, self.asker())
+        self.cert_kept = (team.id, cert)
+        return cert
 
     def export_certificate(self, bscert=False):
         """Options › Apple ID › Certificates › Export: a .p12 with a new
@@ -2232,6 +2359,7 @@ class App:
             raise TaskError("That file is not a .p12.")
         cert, key = p12.open_p12(data, password)
         apple = self.apple()
+        self.cert_kept = None
         self.step("Checking the certificate with Apple")
         serial = portal_mod.Portal(apple[0], apple[1]).adopt(self.team().id, cert, key)
         log("certificates: imported %s; BariStore signs with it now" % serial)
@@ -2328,72 +2456,75 @@ class App:
 
     def jit_device(self):
         """The device, its developer disk image installed (asked once), for
-        JIT: on Wi-Fi, or in Airplane Mode (off Wi-Fi on mobile data, asked
-        for: S27). The image's files are downloaded once, on mobile data
-        before Airplane Mode; Apple signs it for each restart of the device
-        (`ddi_off_wifi`)."""
+        JIT: on Wi-Fi as 1.4.4 did, in Airplane Mode as it is, and off Wi-Fi
+        on mobile data (the question asked once) in Airplane Mode, asked for
+        (S27)."""
         off = self.mobile_data(jit=True)
         if off and not jit.ddi_kept():
             self.ddi_download()
-        s = self.airplane() if off else self.device(airplane=True)
+        s = self.jit_session()
         with self.lock:
             if self.i["setup"]["devmode"] is False:
                 raise TaskError(DEVMODE_OFF)
         self.step("Checking the developer disk image")
         if jit.ddi_installed(s):
             return s
-        if netinfo.wifi_joined() is False:
-            s = self.ddi_off_wifi(s)
-        else:
-            self.ddi_download()
-            jit.ensure_ddi(s, store.client(), self.step)
+        if self.ddi_download():
+            s = self.jit_session()      # Airplane Mode went off for the files: on again for the device
+        self.ddi_install(s)
         # The debugger service appears with the image: ask RSD again.
         self._drop_session()
-        return self.device(airplane=True)
+        return self.jit_session()
+
+    def jit_session(self):
+        """The device for JIT: after Airplane Mode asked for (a task that went
+        on off Wi-Fi), else as it is, on Wi-Fi or in Airplane Mode."""
+        return self.airplane() if self.on_mobile_data else self.device(airplane=True)
 
     def ddi_download(self):
-        """The disk image's files the first time, asked for (their size)."""
+        """The disk image's files the first time, asked for (their size).
+        Whether Airplane Mode went off for them (the device's session with it)."""
+        if jit.ddi_kept():
+            return False
+        went = self.online(need=True)
         size = jit.ddi_download_size(store.client())
         if size <= 0:
-            return
+            return went
         message = ("The first time, JIT needs Apple's developer disk image: about %d MB is downloaded once."
                    % ((size + 999999) // 1000000))
         if self.ask("choice", "Developer disk image", message, ["Download", "Cancel"]) != "Download":
             raise Cancelled("Cancelled: nothing was downloaded.")
         jit.ddi_files(store.client(), self.step)
+        return went
 
-    def ddi_off_wifi(self, s):
-        """The disk image off Wi-Fi (owner after alpha.1): Apple signs it for
-        this restart of the device (its nonce), and the device answers only
-        in Airplane Mode. So: what Apple signs is read from the device in
-        Airplane Mode, Apple is asked on mobile data with it off, and the
-        image installed with it on again. Its files first if they are not
-        kept yet, on mobile data. The session that runs then."""
-        if not jit.ddi_kept():
-            self.mobile_step()
-            self.ddi_download()
-            s = self.airplane()
+    def ddi_install(self, s):
+        """The disk image installed on the device's session `s`: with the
+        ticket kept from Apple's last signing when it is for this nonce, this
+        device and this image (the device may take it after a restart, with
+        no Apple), else with a new one from Apple; off Wi-Fi that is Airplane
+        Mode off for Apple and on again for the device."""
         identity, payloads = jit.ddi_files(store.client(), lambda m: None)
         self.step("Reading what Apple signs for this device")
         chip, nonce = jit.ddi_nonce(s, identity)
-        self.mobile_step()
+        kept = jit.kept_ticket(identity, chip, nonce)
+        if kept is not None:
+            self.step("Installing the developer disk image")
+            try:
+                jit.ddi_install(s, identity, payloads, kept[0])
+                log("jit: disk image installed with the ticket kept since %s, no Apple" % kept[1])
+                return
+            except jit.JitError as e:
+                log("jit: the device refused the kept ticket (%s): Apple signs again" % e)
+                jit.forget_ticket()
+        if netinfo.wifi_joined() is False:
+            self.online(need=True)
         self.step("Asking Apple to sign the disk image for this device")
         ticket = jit.cryptex_ticket(store.client(), identity, chip, nonce)
-        s = self.airplane()
+        if netinfo.wifi_joined() is False:
+            s = self.airplane()
         self.step("Installing the developer disk image")
         jit.ddi_install(s, identity, payloads, ticket)
-        return s
-
-    def mobile_step(self):
-        """Airplane Mode off for Apple, waited for: mobile data (or Wi-Fi)
-        up. The device's session does not last it."""
-        self.step(AIRPLANE_OFF_APPLE)
-        self._drop_session()
-        while netinfo.cellular_up() is not True and not netinfo.wifi_joined():
-            self.check_cancel()
-            time.sleep(1)
-        log("network: Airplane Mode is off: Apple on mobile data")
-        time.sleep(2)       # the data connection, a moment after the radio
+        jit.keep_ticket(identity, chip, nonce, ticket)
 
     def delete_app(self, bundle_id):
         s = self.device()
@@ -2535,6 +2666,7 @@ class App:
                 pass
         with self.apple_lock:
             self.apple_pair = None
+        self.cert_kept = None
         with self.lock:
             self.i["setup"].update(signed_in=False, email="", name="")
 
@@ -2712,13 +2844,21 @@ def replacing(entry, reuse):
     return install.Reuse()
 
 
-def label_app_ids(ids, apps, entries):
+def label_app_ids(ids, apps, entries, team=""):
     """What My Apps says about each App ID. An app installed under the App ID
     of another (a reused one) is named as the App ID, "used by" the app; its
     extensions' App IDs, made under that App ID, are named as the app,
     "created under" the App ID. A free App ID under another says which."""
+    def holds(b, i):
+        """App `b` holds App ID `i` when it is it or lies under it: an App Store app com.x.y does not hold
+        BariStore's own App ID com.x.y.TEAM, nor one under it (issue 63)."""
+        if i == b:
+            return True
+        rest = i[len(b) + 1:]
+        return i.startswith(b + ".") and not (team and (rest == team or rest.startswith(team + ".")))
+
     def holder(i):
-        matches = [(b, n) for b, n in apps if i == b or i.startswith(b + ".")]
+        matches = [(b, n) for b, n in apps if holds(b, i)]
         return max(matches, key=lambda m: len(m[0])) if matches else None
 
     def app_id_name(i):

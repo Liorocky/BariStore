@@ -62,6 +62,9 @@ body.closed #app, body.closed #exit { visibility: hidden; }
 #views { position: absolute; inset: 0; overflow: hidden; }
 .pg { position: absolute; inset: 0; isolation: isolate; background: var(--bg); }
 .pg[hidden] { display: none; }
+/* A page shown is a layer before it moves, not made one (and painted whole) in the first frame of a slide: Featured, with
+   its tiles, under an app's page hitched there (owner after alpha.2); WebKit counted 70 ms before, 48 after. */
+.pg:not([hidden]) { will-change: transform; }
 .pg > .sc { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
   overscroll-behavior-y: contain; }
 body.locked .pg > .sc { overflow: hidden; }
@@ -84,18 +87,23 @@ body.bare .pg > .pbar { max-width: 548px; margin: 0 auto; }
 body.sliding .pg, body.sliding #views { pointer-events: none; }
 .pg.tabin { animation: tabin .26s ease-out backwards; }
 @keyframes tabin { from { opacity: 0; transform: translateY(10px); } }
-/* The exit screen: Quit red at the left edge, its arrow pointing in; Go back green at the right one (owner after
-   alpha.1). As WebKit's and a-Shell's swipes, it is the screen's left and right in every language. Then what is
-   left once BariStore quits. */
-#exit { display: flex; direction: ltr; }
-#exit > .band { flex: none; width: clamp(68px, 19vw, 112px); display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 8px; color: #fff; cursor: pointer; padding: env(safe-area-inset-top) 4px env(safe-area-inset-bottom); }
-#exit > .band b { font-size: 15px; font-weight: 700; text-align: center; line-height: 1.2; }
-#exit > .band svg.i { width: 34px; height: 34px; stroke-width: 2.6; }
-#exit > .band.quit { background: linear-gradient(to right, #e5342b, #ff453a); padding-inline-start: max(4px, env(safe-area-inset-left)); }
-#exit > .band.stay { background: linear-gradient(to left, #28a745, #32c759); padding-inline-end: max(4px, env(safe-area-inset-right)); }
+/* The exit screen: Quit a red half-circle flush with the left edge at mid-height, its arrow pointing in; Go back a
+   green one at the right (owner after alpha.2: half-circles from the edges, not bands). As WebKit's and a-Shell's
+   swipes, they are the screen's left and right in every language. Each is one tap target. Then what is left once
+   BariStore quits. */
+#exit { direction: ltr; }
+#exit > .half { position: absolute; z-index: 1; top: 50%; margin-top: -72px; width: calc(72px + env(safe-area-inset-left)); height: 144px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #fff; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; }
+#exit > .half b { font-size: 13px; font-weight: 700; text-align: center; line-height: 1.15; white-space: nowrap; }
+#exit > .half svg.i { width: 26px; height: 26px; stroke-width: 2.6; }
+#exit > .half.quit { left: 0; background: var(--bad); border-radius: 0 72px 72px 0; transform-origin: 0 50%;
+  padding-right: 6px; padding-left: env(safe-area-inset-left); }
+#exit > .half.stay { right: 0; background: var(--good); border-radius: 72px 0 0 72px; transform-origin: 100% 50%;
+  padding-left: 6px; padding-right: env(safe-area-inset-right); width: calc(72px + env(safe-area-inset-right)); }
+#exit > .half.press { opacity: .8; }
 [dir="rtl"] #exit > * { direction: rtl; }
-#exit > .exitbox { position: relative; inset: auto; flex: 1; min-width: 0; padding-left: 16px; padding-right: 16px; }
+#exit > .exitbox { padding-left: 84px; padding-right: 84px; }
 .exitbox { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   padding: calc(20px + env(safe-area-inset-top)) 32px calc(20px + env(safe-area-inset-bottom)); text-align: center; }
 .exitbox img { border-radius: 15px; }
@@ -288,6 +296,10 @@ img.fade.ok { opacity: 1; }
 .loading::after, .spin { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px;
   border: 2px solid color-mix(in srgb, var(--muted) 35%, transparent); border-top-color: var(--acc); border-radius: 50%;
   animation: spin .8s linear infinite; }
+/* Not while a page slides: each turning ring is drawn again at every frame of it, and an app's page, with its icon and
+   five screenshots still loading, had the slide at 20 frames in 0.5 s (WebKit; 26-28 without, owner after alpha.2:
+   Featured to an app and back was not smooth). They come back as it ends. */
+body.sliding .loading::after { display: none; }
 .icon.loading { color: transparent; }
 .icon.loading::after { border-color: rgba(255,255,255,.3); border-top-color: #fff; }
 .more { position: relative; height: 56px; }

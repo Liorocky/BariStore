@@ -4,7 +4,7 @@
  *  scroll lets go at once. */
 const PRESSABLE = ".btn, .get, .circ, .li.tap, .lock, .hero, .choice, .seg button, .chiprow button, .menu button, .alert .acts button, "
   + ".back, .sctabs button, .lclink, .banner, .shots .pic, .ncard, .nrow, .textbtn, select.pick, .langpick, .acct, #side .it, "
-  + ".viewer .x, .desc .morebtn, .switch, #tabs button";
+  + ".viewer .x, .desc .morebtn, .switch, #tabs button, #exit .half";
 let pressed = null;
 function letGo(now) {
   const p = pressed;
@@ -194,6 +194,9 @@ const shownPics = new Set(), failedPics = new Map();
 const picFailed = (url) => Date.now() - (failedPics.get(url) || 0) < 120000;
 function pumpPics() {
   for (const lane of Object.values(LANES)) {
+    // Screenshots wait while a page slides: each is megapixels to fetch and decode, and the slide is smoother
+    // without (Featured to an app's page, owner after alpha.2); `endSlide` pumps again.
+    if (lane === LANES.shot && slide) continue;
     while (lane.busy < lane.max && lane.queue.length) {
       const img = lane.queue.shift();
       if (!img.isConnected) continue;
@@ -363,8 +366,17 @@ function tr(text) {
   text = String(text);
   const whole = trOne(text);
   if (whole !== null) return whole;
-  // Sentences and the spaces between them (a blank line stays; Chinese and Japanese put no space after their 。).
-  const parts = text.split(/(?<=[.!?])(\s+)(?=[A-Z"(])/).map((p, i) => i % 2 ? p : trOne(p) ?? p);
+  // Sentences and the spaces between them (a blank line stays; Chinese and Japanese put no space after their 。): from
+  // each sentence the longest run of sentences that is a key, else the sentence alone.
+  const bits = text.split(/(?<=[.!?])(\s+)(?=[A-Z"(])/), parts = [];
+  for (let i = 0; i < bits.length; i += 2) {
+    let end = bits.length - 1 - ((bits.length - 1 - i) % 2), found = null;
+    for (; end >= i && found === null; end -= 2) found = trOne(bits.slice(i, end + 1).join(""));
+    end += 2;
+    parts.push(found ?? bits[i]);
+    if (end + 1 < bits.length) parts.push(bits[end + 1]);
+    i = end;
+  }
   return parts.map((p, i) => i % 2 && p === " " && /[。！？]$/.test(parts[i - 1]) ? "" : p).join("");
 }
 function trOne(text) {

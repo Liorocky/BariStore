@@ -171,7 +171,8 @@ function startSlide(kind, top, under, from, to, then) {
 function poses(x) {
   const d = slide, k = x / d.w, s = slideSign(d);
   return { top: `translate3d(${s * x}px,0,0)`, under: `translate3d(${s * (x - d.w) * 0.3}px,0,0)`, shade: String((1 - k) * 0.12),
-    tabs: String(k), tabsUp: `translate3d(0,${(1 - k) * 24}px,0)` };
+    tabs: String(k), tabsUp: `translate3d(0,${(1 - k) * 24}px,0)`,
+    half: `scale(${1 + 0.22 * (d.kind === "close" ? k : 1 - k)})` };
 }
 /** The way a slide goes out: a page's toward the back side; the exit screen's to the right in every language, as
  *  WebKit's and a-Shell's swipes at the screen's edges. */
@@ -183,6 +184,11 @@ function slideParts() {
     out.push([d.under, { transform: "under" }]);
     const shade = d.under.querySelector(":scope > .shade");
     if (shade) out.push([shade, { opacity: "shade" }]);
+  }
+  // The exit screen's half-circle whose action the swipe is doing grows with it (nothing with Reduce Motion).
+  if ((d.kind === "close" || d.kind === "exit") && !calm.matches) {
+    const half = $("#exit .half." + (d.kind === "close" ? "quit" : "stay"));
+    if (half) out.push([half, { transform: "half" }]);
   }
   if (document.body.classList.contains("tabslide")) out.push([$("#tabs"), { opacity: "tabs", transform: "tabsUp" }]);
   return out;
@@ -248,9 +254,12 @@ function endSlide() {
   }
   const tabs = $("#tabs");
   tabs.style.opacity = tabs.style.transform = "";
+  if (d.kind === "close" || d.kind === "exit") for (const h of document.querySelectorAll("#exit .half")) h.style.transform = "";
   document.body.classList.remove("sliding", "tabslide");
   d.then(d.to !== 0, d);
   if (d.kind === "push" || d.kind === "back") syncLayers();
+  pumpPics();
+  if (lateRender && !slide) { lateRender = false; render(); }
 }
 
 // ---------------------------------------------------------------- swipes
@@ -279,6 +288,8 @@ document.addEventListener("touchstart", (e) => {
   const t = e.touches[0], from = sign() > 0 ? t.clientX : innerWidth - t.clientX;
   const edge = from < EDGE || innerWidth - from < EDGE;
   if (edge && !edgeOff) return;
+  // The exit screen's physical left edge is a-Shell's own pan to the terminal; its right edge is the page's.
+  if (exitOpen && t.clientX < EDGE) return;
   const el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
   if (!edge && (el?.closest(OWN_SWIPE) || (typable(el) && el === document.activeElement))) return;
   touch = { x0: t.clientX, y0: t.clientY, mode: "", caught: null, samples: [], start: 0, scroller: edge ? null : el?.closest(SCROLLERS) };
@@ -364,14 +375,16 @@ document.addEventListener("touchend", endTouch, true);
 document.addEventListener("touchcancel", endTouch, true);
 // The tap a swipe ends with is no tap, nor one that caught a slide.
 document.addEventListener("click", (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
-/** WebKit's swipes at the screen's edges belong to the exit screen: on at a tab's home and on the exit screen. On a
- *  page over a tab's home, or while something is open over the page, the bridge turns them off and the edge is the
- *  page's (`edgeOff`: once BariStore said so); without it they stay on (the history then takes the page back:
- *  below). Asked of BariStore only when it changes. */
+/** WebKit's swipes at the screen's edges bring the exit screen: on at a tab's home alone. On a page over a tab's
+ *  home, while something is open over the page and on the exit screen itself (owner after alpha.2: a swipe from the
+ *  right edge did nothing there, WebKit's forward swipe did not come) the bridge turns them off and the edge is the
+ *  page's (`edgeOff`: once BariStore said so); on the exit screen the screen's left edge is a-Shell's own pan to the
+ *  terminal, which is not WebKit's. Without the bridge they stay on (the history then takes the page back: below).
+ *  Asked of BariStore only when it changes. */
 let edgeWant = null, edgeOff = false;
 function syncEdge() {
   if (!S?.bridge?.on || closed || !booted) return;
-  const off = !exitOpen && (stack().length > 1 || !!overlayParts());
+  const off = exitOpen || stack().length > 1 || !!overlayParts();
   if (off === edgeWant) return;
   edgeWant = off;
   act("edge", { on: !off }, false).then((j) => { if (edgeWant === off) edgeOff = j.message === "off"; });
@@ -379,17 +392,17 @@ function syncEdge() {
 
 // ---------------------------------------------------------------- the exit screen
 /** Behind the store at a tab's home (owner after alpha.1): "Are you sure…?", with no buttons. Its back side's edge
- *  is red, Quit, an arrow pointing in; the other edge green, Go back. A swipe toward the back side, from the edge
+ *  has a red half-circle, Quit, its arrow pointing in; the other edge a green one, Go back. A swipe toward the back side, from the edge
  *  (a-Shell's own: the exit screen is the page's first entry) or anywhere, or a tap on Quit: BariStore quits and
  *  a-Shell's terminal comes back. The other way, or Go back: the store. A task that runs is cancelled by it, and
  *  it says so. */
 let exitOpen = false, closed = false;
 function drawExit() {
   const task = S?.task && !S.task.done ? S.task : null;
-  morph($("#exit"), `<div class="band quit" onclick="quitFromExit()">${ic("right")}<b>${t("Quit")}</b></div>
+  morph($("#exit"), `<div class="half quit" onclick="quitFromExit()">${ic("right")}<b>${t("Quit")}</b></div>
     <div class="exitbox"><img src="logo.png" alt="" width="64" height="64">
       <h2>${t("Are you sure you want to quit BariStore?")}</h2>${task ? `<p class="warn b">${t("The task will be cancelled.")}</p>` : ""}</div>
-    <div class="band stay" onclick="backFromExit()">${ic("left")}<b>${t("Go back")}</b></div>`);
+    <div class="half stay" onclick="backFromExit()">${ic("left")}<b>${t("Go back")}</b></div>`);
   morph($("#closing"), `<div class="exitbox"><span class="glyph">${ic("terminal")}</span></div>`);
 }
 function showExit() {
@@ -426,7 +439,7 @@ async function quitStore() {
   const alone = !S?.bridge?.on;
   stopPip();
   // Opened again later, BariStore starts at Featured.
-  try { sessionStorage.removeItem("nav"); sessionStorage.removeItem("last"); } catch (e) {}
+  try { for (const k of ["nav", "last", "boot"]) sessionStorage.removeItem(k); } catch (e) {}
   try { await act("quit"); } catch (e) {}
   S = null;
   document.body.classList.add("bare", "closed");
@@ -606,15 +619,21 @@ function lineNav(el) {
 }
 
 // ---------------------------------------------------------------- the shell
-const TAB_ICONS = { featured: "star", apps: "grid", options: "gear" };
+const TAB_ICONS = { featured: "star", apps: "grid" };
+/** A tab's glyph: Options' is BariStore's own logo (owner after alpha.2), in its colours whether the tab is on or not. */
+const tabIcon = (k) => TAB_ICONS[k] ? ic(TAB_ICONS[k]) : '<img class="tabimg" src="logo.png" alt="" width="25" height="25">';
 const tabName = (k) => ({ featured: t("Featured"), apps: t("My Apps"), options: t("Options") })[k];
 let booted = false, chromeMade = false, selfChecked = false;
 /** Draws the page open (setup's, or the tab's top page), then the tab bar and what floats over it. A tab's home
  *  comes in rising a little as it fades in (`motion` "tab"); a page slides (above). */
 /** A row dragged or swiped (Sources) is not drawn again under the finger: once let go, the page is. */
-let heldRender = false;
+let heldRender = false, lateRender = false;
 function render() {
   if (!S || !booted || closed) return;
+  // Not while a page slides (a finger moving it, or its animation): an app's page asked BariStore for its App IDs and
+  // the IPA's files as it opened, and each answer drew the page again in the middle of the slide (three times in the
+  // first 110 ms; owner after alpha.2: Featured to an app and back was not smooth). Drawn once, as the slide ends.
+  if (slide && (slide.anims || touch?.mode)) { lateRender = true; return; }
   if (sorting || rowSwipe?.on) { heldRender = true; renderOverlay(); return; }
   heldRender = false;
   applyTheme();
@@ -645,9 +664,9 @@ function makeChrome() {
   if (setup) return;
   if (!chromeMade) {
     tabs.innerHTML = '<span class="lens"></span>' + TABS.map((k) =>
-      `<button data-t="${k}" onclick="switchTab(this.dataset.t)" aria-label="${tabName(k)}">${ic(TAB_ICONS[k])}<span>${tabName(k)}</span></button>`).join("");
+      `<button data-t="${k}" onclick="switchTab(this.dataset.t)" aria-label="${tabName(k)}">${tabIcon(k)}<span>${tabName(k)}</span></button>`).join("");
     side.innerHTML = `<div class="brand"><img src="logo.png" alt="">BariStore</div>
-      ${TABS.map((k) => `<button class="it" data-t="${k}" onclick="switchTab(this.dataset.t)">${ic(TAB_ICONS[k])}<span>${tabName(k)}</span></button>`).join("")}
+      ${TABS.map((k) => `<button class="it" data-t="${k}" onclick="switchTab(this.dataset.t)">${tabIcon(k)}<span>${tabName(k)}</span></button>`).join("")}
       <div class="ver">BariStore ${ver(S.version)}</div>`;
     chromeMade = true;
     lensX = null;

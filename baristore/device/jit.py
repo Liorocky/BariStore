@@ -17,10 +17,13 @@ the way StikDebug does it over the same pairing and loopback VPN:
 Protocols read from jkcoxson/idevice (MIT): cryptexd, tss, core_device
 app_service, debug_proxy, heartbeat. Script behaviour from StikDebug (AGPL), not code."""
 
+import base64
+import json
 import os
 import plistlib
 import re
 import threading
+import time
 import uuid
 
 from .. import ashell, awake, http, state
@@ -35,6 +38,7 @@ CRYPTEXD = "com.apple.security.cryptexd.remote"
 APP_SERVICE = "com.apple.coredevice.appservice"
 DEBUG_PROXY = "com.apple.internal.dt.remote.debugproxy"
 DDI_IDENTIFIER = "com.apple.MobileAsset.DDI"
+TICKET = "ddi-ticket.json"      # Apple's ticket for the image, kept with what it was made for (keep_ticket)
 # The four payloads a cryptex install pushes besides the ticket.
 PAYLOADS = ("Cryptex1,GenericDmg", "Cryptex1,GenericTrustCache", "Cryptex1,CryptexInfoPlist",
             "Cryptex1,GenericVolume")
@@ -247,18 +251,52 @@ def cryptex_ticket(client, identity, chip, nonce):
     return ticket
 
 
-def ensure_ddi(session, client, progress):
-    """Installs the developer disk image unless it already is. True when it
-    was installed now (the RSD service list then needs a fresh session)."""
-    if ddi_installed(session):
-        return False
-    identity, payloads = ddi_files(client, progress)
-    progress("Asking Apple to sign the disk image for this device")
-    chip, nonce = ddi_nonce(session, identity)
-    ticket = cryptex_ticket(client, identity, chip, nonce)
-    progress("Installing the developer disk image")
-    ddi_install(session, identity, payloads, ticket)
-    return True
+def image_id(identity):
+    """What a ticket is for besides the device: this cryptex's version and
+    the digest of its disk image."""
+    digest = _d(identity, "Manifest", "Cryptex1,GenericDmg", "Digest")
+    return "%s %s" % (identity.get("Cryptex1,Version"), digest.hex() if isinstance(digest, bytes) else "")
+
+
+def keep_ticket(identity, chip, nonce, ticket):
+    """Apple's ticket kept with what it was made for (the nonce, the device's
+    ECID, the image): once on the device the signature may outlive its
+    restart (Kobiton's air-gapped guide mounts the image with no internet),
+    and the install sends the nonce as persistent."""
+    data = {"ticket": base64.b64encode(ticket).decode(), "nonce": nonce.hex(), "ecid": chip.get("img4_chip_ecid"),
+            "image": image_id(identity), "at": time.strftime("%Y-%m-%d", time.gmtime())}
+    try:
+        state.write_private(state.path(TICKET), json.dumps(data))
+    except OSError as e:
+        log("jit: the ticket could not be kept: %s" % e)
+
+
+def kept_ticket(identity, chip, nonce):
+    """(ticket, the day it was kept) when the ticket kept is for this nonce,
+    this device and this image, else None; each case logged (the owner's
+    restart test proves which one a restart makes)."""
+    try:
+        data = json.loads(state.read_text(TICKET) or "null")
+        ticket = base64.b64decode(data["ticket"], validate=True)
+        want = (data["nonce"], data["ecid"], data["image"], str(data["at"]))
+    except (ValueError, KeyError, TypeError):
+        return None
+    if want[1] is None or want[1] != chip.get("img4_chip_ecid"):
+        log("jit: the kept ticket is for another device: Apple signs again")
+    elif want[2] != image_id(identity):
+        log("jit: the disk image changed since the kept ticket: Apple signs again")
+    elif want[0] != nonce.hex():
+        log("jit: the nonce changed since the kept ticket (%s): Apple signs again" % want[3])
+    else:
+        return ticket, want[3]
+    return None
+
+
+def forget_ticket():
+    try:
+        os.remove(state.path(TICKET))
+    except OSError:
+        pass
 
 
 def ddi_nonce(session, identity):

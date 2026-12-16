@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402
 from baristore import app as app_mod, http, links, main, state, store, web  # noqa: E402
+from baristore import log as log_mod  # noqa: E402
 from baristore.sign import p12  # noqa: E402
 
 # What docs/links.html made of each (its generator run in Chromium), with what each opens.
@@ -460,6 +461,7 @@ class Opened(unittest.TestCase):
 
 class FakeBridge:
     on = True
+    read_since = 0.0
 
     def __init__(self, ipad=False, log=True, windows=(), shows=()):
         self.is_ipad, self.log, self.shown_in, self.shows_page = ipad, log, list(windows), set(shows)
@@ -469,7 +471,11 @@ class FakeBridge:
         return self.is_ipad
 
     def watch_links(self):
-        return self.log
+        self.tests = getattr(self, "tests", 0) + 1
+        works = self.log(self.tests) if callable(self.log) else self.log
+        if works:
+            self.read_since = time.time()           # as the bridge: what a-Shell writes from now on
+        return works
 
     def links(self):
         lines, self.lines = self.lines, []
@@ -525,6 +531,91 @@ class Running(unittest.TestCase):
         b.lines = [(1.0, logged(MADE[6][0]))]
         w.read_links()
         self.assertEqual(self.opened, [])
+
+    def test_a_failed_test_of_the_log_is_made_again_when_a_shell_comes_in_front(self):
+        b = FakeBridge(log=lambda n: n >= 3)
+        w = self.web(b)
+        link = MADE[6][0]
+        b.lines = [(1.0, logged(link))]
+        w.read_links()                                  # the first test fails: nothing read
+        w.read_links()                                  # the slow reads do not test again
+        self.assertEqual((b.tests, self.opened), (1, []))
+        w.read_links(retry=True, window=True)           # a-Shell in front: the second test fails too
+        self.assertEqual(b.tests, 2)
+        w.read_links(retry=True, window=True)           # the third works, and the line is read at once
+        self.assertEqual(b.tests, 3)
+        self.assertLess(b.read_since, time.time() - 4)  # from before a-Shell came in front: its link is read
+        self.assertEqual(len(self.opened), 1)
+        w.read_links(retry=True)
+        self.assertEqual(b.tests, 3)                    # no test of what works
+        self.assertIn("the test of a-Shell's log failed (2 of 5)", "\n".join(log_mod.recent()))
+
+    def test_the_tests_of_the_log_are_bounded(self):
+        b = FakeBridge(log=False)
+        w = self.web(b)
+        for _ in range(12):
+            w.read_links(retry=True)
+        self.assertEqual(b.tests, w.log_tests)
+
+    def test_a_reading_window_after_front_and_after_a_stop(self):
+        w = self.web(FakeBridge())
+        self.assertLess(w.log_until, time.time())
+        w.read_links()
+        self.assertLess(w.log_until, time.time())       # an ordinary read opens no window
+        w.read_links(retry=True, window=True)
+        self.assertGreater(w.log_until, time.time() + w.look_for - 1)
+        self.assertEqual(w.look_every, 0.5)
+        # The watch's stop: a look this late reads for the window, as `front` does.
+        w2 = self.web(FakeBridge())
+        w2.tick, w2.gap = 0.05, 0.1
+        reads = []
+        w2.read_links = lambda **kw: reads.append(kw)
+        w2.answers = lambda timeout=3: True
+        real = time.time
+        jumped = []
+
+        def clock():
+            return real() + (3 if jumped else 0)
+        web.time.time = clock
+        try:
+            threading.Timer(0.2, lambda: jumped.append(1)).start()
+            threading.Timer(0.6, w2.stopped.set).start()
+            w2.watch()
+        finally:
+            web.time.time = real
+        self.assertIn({"retry": True, "window": True}, reads)
+
+    def test_a_line_that_is_not_a_baristore_link_is_logged(self):
+        b = FakeBridge()
+        w = self.web(b)
+        b.lines = [(1.0, logged("ashell://ls")), (2.0, "We received an URL in openURLContexts: ashell://odd")]
+        w.read_links()
+        self.assertEqual(self.opened, [])
+        text = "\n".join(log_mod.recent())
+        self.assertIn("2 new line(s)", text)
+        self.assertIn('a link that is not BariStore\'s was left', text)
+        self.assertNotIn("ashell://odd", text)
+        b.lines = [(3.0, logged(MADE[6][0]))]
+        w.read_links()
+        self.assertIn("a link a-Shell logged opens now: app", "\n".join(log_mod.recent()))
+
+    def test_the_log_as_a_shell_writes_it(self):
+        # `String(describing: absoluteString.removingPercentEncoding)`: decoded, Optional("…"), quotes escaped.
+        for scheme in ("ashell", "ashellmini", "ashellplus"):
+            line = ('We received an URL in openURLContexts: Optional("%s://baristore open sourceapp '
+                    'https://example.org/a b.json com.example.app")' % scheme)
+            self.assertEqual(links.from_log(line), ["sourceapp", "https://example.org/a", "b.json", "com.example.app"])
+        line = ('We received an URL in openURLContexts: Optional("ashell://baristore open source '
+                '\'https://example.org/a b.json\'")')
+        self.assertEqual(links.from_log(line), ["source", "https://example.org/a b.json"])
+        line = ('We received an URL in openURLContexts: Optional("ashell://baristore open source '
+                '\'https://example.org/a\\"b\'")')
+        self.assertEqual(links.from_log(line), ["source", 'https://example.org/a"b'])
+        for other in ('We received an URL in openURLContexts: nil', 'We received an URL in openURLContexts: Optional("ashell://ls")',
+                      'We received an URL in openURLContexts: Optional("https://baristore open x")',
+                      'We received an URL in openURLContexts: Optional("ashell://baristore open \'x")',
+                      "Calling openURLContexts with [x]"):
+            self.assertIsNone(links.from_log(other), other)
 
     def test_an_ipads_link_in_the_old_window(self):
         link = links.read(["app", "a.b"])

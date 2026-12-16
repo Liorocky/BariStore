@@ -192,6 +192,16 @@ class Answers(unittest.TestCase):
                          "Couldn't refresh the apps. Not on Wi-Fi. Join Wi-Fi and try again.")
         self.assertEqual(texts.sentences(failing, "Not on Wi-Fi. Join Wi-Fi and try again.", code="tr"),
                          "Uygulamalar yenilenemedi. Wi-Fi'da değilsiniz. Wi-Fi'a katılın ve yeniden deneyin.")
+        # Several keys in one text: the longest run of sentences that is a key, else the sentence alone.
+        tr = "Loopback VPN bağlı değil. Bağlayın ve yeniden deneyin."
+        self.assertEqual(texts.tr("The loopback VPN is not connected. Connect it and try again. "
+                                  "You can turn off Airplane Mode now.", "tr"), tr + " Artık Uçak Modu'nu kapatabilirsiniz.")
+        self.assertEqual(texts.tr("Something new. You can turn off Airplane Mode now.", "tr"),
+                         "Something new. Artık Uçak Modu'nu kapatabilirsiniz.")
+        self.assertEqual(texts.tr("Join Wi-Fi and try again. Join Wi-Fi and try again.", "tr"),
+                         "Wi-Fi'a katılın ve yeniden deneyin. Wi-Fi'a katılın ve yeniden deneyin.")
+        self.assertEqual(texts.tr("The loopback VPN is not connected. Connect it and try again.", "tr"), tr)
+        self.assertEqual(texts.tr("Join Wi-Fi, or continue on mobile data.", "ja"), "Wi-Fiに接続するか、モバイルデータ通信で続けてください。")
         self.assertEqual(texts.tr("Valid for 6 days.", "ru"), "Срок действия: 6 дней.")
         self.assertEqual(texts.tr("JIT enabled for Dolphin", "tr"), "Dolphin için JIT açıldı")
         self.assertTrue(texts.sentences("Couldn't pair", "Cancelled.", code="ja").endswith("。"))
