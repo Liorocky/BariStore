@@ -322,7 +322,8 @@ pairing is tried three times (owner, 1.5.0: a device restored from another one s
 
 1.5.0-alpha.1 (2026-12-15) was written anew on 1.4.4 (owner: nothing of the earlier 1.5.0 alphas was looked at;
 the website's files of b81dff3, `docs/index.html`, `docs/links.html`, `docs/lang/*.json` and `docs/strait.svg`,
-were taken as they are). Untested on device. What it decided, beside what is above:
+were taken as they are). The owner tried alpha.4 on the device and released it as 1.5.0 (2026-12-16). What it
+decided, beside what is above:
 
 - The bridge with the page going on without it as its fallback (S1); the navigator bar hidden if nothing breaks
   (S6); no fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are
@@ -346,6 +347,8 @@ were taken as they are). Untested on device. What it decided, beside what is abo
 
 ## History
 
+- **1.5.0** (2026-12-16): written anew on 1.4.4 (above): the bridge, the exit screen and swipes, off Wi-Fi on
+  mobile data, Cancel for every task, sources imported and exported in bulk, links, the log safe to post.
 - **1.4.4** (2026-12-12): an anisette identity's headers from another server when its own does not answer; Apple
   ending the saved sign-in asks for the password; sign-in says why Apple's URL bag failed (issue 53).
 - **1.4.3**: BariStore's own source in place of GitHub's API (its rate limit); removable; no releases for the old
