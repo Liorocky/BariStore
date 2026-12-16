@@ -16,7 +16,8 @@ setup's **Switching from another version?** takes here (`switch.py`).
 ## Rules
 
 - This file is the instructions of both agents the owner works with, Claude Code and Codex, one or the other
-  (owner, 2026-12-13): no CLAUDE.md, and what an agent must know of the project is written here. Codex reads only
+  (owner, 2026-12-13): CLAUDE.md only imports this file (`@AGENTS.md`) and adds Claude Code's delegation to its
+  agents in `.claude/agents/` (owner, 2026-12-16), and what an agent must know of the project is written here. Codex reads only
   the first 32 KiB unless told more: keep this file under that, Rules and Layout first. One agent on a branch at
   a time: pull before, push after. The owner writes Turkish; code, comments and commits are English.
 - Every test passes on Linux, with a-Shell's `cryptography` 3.4.8 too:
