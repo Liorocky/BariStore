@@ -10,7 +10,7 @@ import traceback
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from . import VERSION, ashell, enterprise, held, http, install, lcapps, links, state, store, switch, texts
+from . import VERSION, ashell, enterprise, held, home, http, install, lcapps, links, state, store, switch, texts
 from .apple import anisette, gsa, portal as portal_mod
 from .device import jit, jsjit, services, session as session_mod
 from .install import Installed
@@ -31,6 +31,8 @@ PAIR_WIFI = "Pairing needs Wi-Fi. Join Wi-Fi and try again."
 MOBILE_KEPT = 600       # seconds the answer "Continue on mobile data" is kept after its task, for a follow-up
 WAIT_POLL = 1.0         # seconds between looks at the network in a wait
 VPN_BACK = 15           # seconds the loopback VPN is waited for silently after Airplane Mode changes
+SAFARI_WAIT = 15        # seconds the browser has to ask for a Home Screen profile (home.py); a-Shell is held no longer
+SAFARI_AGAIN = 3        # seconds it is still served once sent (the browser may ask twice), a-Shell held as long
 # A refresh never changes an app's version (issue 56, the owner's S23).
 NOT_LISTED = "The installed version is no longer in its source: update it."
 ON_WIFI = "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi."
@@ -172,6 +174,7 @@ ENDS = (
     ("Certificate for LiveContainer", "Certificate sent to LiveContainer", "Couldn't send the certificate to LiveContainer"),
     ("Adding sources", "Sources added", "Couldn't add the sources"),
     ("Downloading the IPA", "IPA downloaded", "Couldn't download the IPA"),
+    ("Adding %s to the Home Screen", "Profile for %s downloaded", "Couldn't add %s to the Home Screen"),
 )
 
 
@@ -669,10 +672,13 @@ class App:
         else:
             return
         log("network: the loopback VPN is not back after %d s" % VPN_BACK)
-        while True:
+        self.wait_vpn()
+
+    def wait_vpn(self):
+        """The loopback VPN waited for as a wait of its own (the page shows it
+        with Check) until it answers; Cancel is heard."""
+        while not session_mod.looped(0.6):
             self.wait_for("vpn", WAIT_VPN, lambda: session_mod.looped(0.6))
-            if session_mod.looped(0.6):
-                return
 
     def device(self, wait=True, airplane=False, force=False):
         """A live session (reused while it works), or a clear reason why not:
@@ -1198,6 +1204,17 @@ class App:
             return got
         if kind == "ipa":
             return {"url": parts[0]}
+        if kind in ("jit", "lcjit"):
+            # A Home Screen icon (home.py): no question, tapping it is the ask; the page starts the JIT task.
+            if kind == "lcjit":
+                a = saved_lc_app(parts[0])
+                if a is None:
+                    raise TaskError("LiveContainer does not have %s, or hides or locks it." % parts[0])
+                return {"bundle_id": a["bundle_id"], "name": a["name"]}
+            e = installed_app(parts[0])
+            if e is None:
+                raise TaskError("BariStore did not install %s." % parts[0])
+            return {"bundle_id": e.bundle_id, "name": e.name}
         if kind == "certificate":
             return self._link_certificate(parts[0], parts[1])
         url = parts[0]
@@ -2245,6 +2262,82 @@ class App:
         log("livecontainer: %s sent (%d MB)" % (info.name, share.size // 1000000))
         return "LiveContainer received %s and installs it now." % info.name
 
+    def home_target(self, spec):
+        """What a Home Screen icon opens, from the Shortcuts page's choice ("" BariStore, "<bundle id>" an app of
+        BariStore's, "lc <bundle id>" one in LiveContainer): checked here, the page's words are not trusted."""
+        words = spec.split(" ")
+        if spec == "":
+            return home.Target("BariStore", ["baristore"], "baristore", "")
+        lc = len(words) == 2 and words[0] == "lc"
+        bundle_id = words[-1]
+        if len(words) > 2 or len(words) == 2 and not lc or not links.ID.match(bundle_id):
+            raise TaskError("BariStore did not install %s." % spec[:80])
+        if lc:
+            a = saved_lc_app(bundle_id)
+            if a is None or not links.ID.match(a["bundle_id"]):
+                raise TaskError("LiveContainer does not have %s, or hides or locks it." % bundle_id)
+            return home.Target(a["name"], ["baristore", "open", "lcjit", a["bundle_id"]], "lcjit." + a["bundle_id"],
+                               a.get("icon", ""))
+        e = installed_app(bundle_id)
+        if e is None or not links.ID.match(e.bundle_id):
+            raise TaskError("BariStore did not install %s." % bundle_id)
+        return home.Target(e.name, ["baristore", "open", "jit", e.bundle_id], "jit." + e.bundle_id, e.shown_icon())
+
+    def add_home(self, target, keep_running):
+        """A profile with a Web Clip for `target` (home.py), handed to the browser from BariStore's own address;
+        BariStore stays until it was all sent (`keep_running`: a background task, as iOS suspends a-Shell behind
+        the browser), and SAFARI_AGAIN seconds more (it may ask twice); SAFARI_WAIT at most, as iOS gives a task
+        about 30 s. A profile a stopped a-Shell left is taken away the next time."""
+        from . import web
+        self.step("Making the profile")
+        try:
+            picture = home.icon(store.client(), target.icon)
+        except ValueError as e:
+            log("home: no icon for %s (%s)" % (target.label, e))
+            picture = None
+        folder = state.path("profiles")
+        os.makedirs(folder, exist_ok=True)
+        with web.Share.lock:
+            served = {s.path for s in web.Share.shares.values()}
+        for name in os.listdir(folder):
+            if os.path.join(folder, name) not in served:
+                try:
+                    os.remove(os.path.join(folder, name))
+                except OSError:
+                    pass
+        path = os.path.join(folder, home.file_name(target.label))
+        with open(path, "wb") as f:
+            f.write(home.profile(target, picture))
+        share = web.Share(path, home.KIND)
+        end = keep_running(SAFARI_WAIT)
+
+        def close():
+            share.close()
+            end()
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        try:
+            self.step("Opening Safari")
+            if not self.open_app(share.url()):
+                raise TaskError("The browser did not open.")
+            self.step("Waiting for Safari")
+            until = time.monotonic() + SAFARI_WAIT
+            while not share.done():
+                time.sleep(0.25)
+                self.check_cancel()
+                if time.monotonic() > until:
+                    raise TaskError("The browser did not ask for the profile. Try again.")
+        except BaseException:
+            close()
+            raise
+        timer = threading.Timer(max(0.0, min(SAFARI_AGAIN, until - time.monotonic())), close)
+        timer.daemon = True
+        timer.start()
+        log("home: the profile for %s was sent" % target.label)
+        return "Downloaded. In Settings, tap Profile Downloaded, then Install."
+
     def lc_certificate(self):
         """LiveContainer stores the certificate (JIT-less mode) from its
         livecontainer://certificate URL, the way SideStore hands it over."""
@@ -2478,8 +2571,14 @@ class App:
 
     def jit_session(self):
         """The device for JIT: after Airplane Mode asked for (a task that went
-        on off Wi-Fi), else as it is, on Wi-Fi or in Airplane Mode."""
-        return self.airplane() if self.on_mobile_data else self.device(airplane=True)
+        on off Wi-Fi), else as it is, on Wi-Fi or in Airplane Mode. A task the
+        page started waits for the loopback VPN rather than fail (a
+        Shortcut's command fails at once: NO_VPN)."""
+        if self.on_mobile_data:
+            return self.airplane()
+        if threading.current_thread().name == "task" and self.page_task(self.task_request):
+            self.wait_vpn()     # the page's button or a Home Screen icon: connect it (Clash Mi), come back, it goes on
+        return self.device(airplane=True)
 
     def ddi_download(self):
         """The disk image's files the first time, asked for (their size).
@@ -2903,6 +3002,11 @@ def installed_app(bundle_id):
     want = bundle_id.strip().lower()
     return next((e for e in entries if e.bundle_id.lower() == want), None) or next(
         (e for e in entries if e.original_id.lower() == want), None)
+
+
+def saved_lc_app(bundle_id):
+    """The LiveContainer app BariStore last read with this identifier (any case), or None."""
+    return next((a for a in (lcapps.saved() or {"apps": []})["apps"] if a["bundle_id"].lower() == bundle_id.lower()), None)
 
 
 def mark_task(title, retry):

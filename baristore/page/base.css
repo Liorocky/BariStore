@@ -69,7 +69,7 @@ body.closed #app, body.closed #exit { visibility: hidden; }
 .pg > .sc { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
   overscroll-behavior-y: contain; }
 body.locked .pg > .sc { overflow: hidden; }
-.pg > .sc > .pc { max-width: 1000px; margin: 0 auto; padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+.pg > .sc > .pc { max-width: 1000px; margin: 0 auto; padding-bottom: calc(max(12px, calc(env(safe-area-inset-bottom) - 8px)) + 88px); }
 .pg.deep > .sc > .pc { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
 /* Setup's pages are as wide as its steps (owner, 1.4.0-alpha.2: on an iPad some were wider): a step's 560 px
    less its 22 px sides is a page's 548 less its 16 px ones. */

@@ -70,24 +70,6 @@ def lines(text, how=None):
         say(style(how, line) if how else line)
 
 
-# What to set once, before the first start (README and the page say the
-# same in more words).
-CHECKLIST = [
-    "Before you start:",
-    "",
-    "1. Developer Mode: On",
-    "   Settings › Privacy & Security",
-    "2. A loopback VPN: Connect, on Wi-Fi",
-    "3. Local Network: Allow",
-    "   (when a-Shell asks)",
-    "4. Keep a-Shell open while",
-    "   BariStore works. Pairing, JIT",
-    "   and LiveContainer installs",
-    "   keep it running with a",
-    "   Picture in Picture.",
-]
-
-
 def read_line():
     """A line typed in the window, None at the input's end."""
     try:
@@ -95,23 +77,6 @@ def read_line():
     except (OSError, ValueError, KeyboardInterrupt):
         return None
     return line if line else None
-
-
-def first_start():
-    """The checklist, the first time BariStore starts, until Return."""
-    seen = state.path("welcomed")
-    if os.path.exists(seen):
-        return
-    for i, line in enumerate(CHECKLIST):
-        say(style(BOLD + ";" + CYAN, line) if i == 0 else line)
-    say()
-    say(style(BOLD, "Press Return to open the store."))
-    read_line()
-    try:
-        state.write_private(seen, b"")
-    except OSError:
-        pass
-    say()
 
 
 def local_network_first():
@@ -225,9 +190,12 @@ def show_again(there):
     loads nothing and adds no history entry: M8), else opened here."""
     from . import bridge
     window = bridge.context()
-    shows = (there.ask("api/action", {"action": "window_shows", "window": window}) or {}).get("message") if window else ""
+    shows = (there.ask("api/action", {"action": "window_shows", "window": window}) or {}).get("message")
     if shows == "own":
         return          # BariStore's own view is over this window: a-Shell's browser would show under it
+    if shows == "other":
+        say(texts.tr("BariStore is open in its other window."))     # the store brings that window in front
+        return
     if shows == "yes" and ashell.show_browser():
         return
     show_page(there.url())
@@ -545,7 +513,6 @@ def serve(saved, restarted, kept, link=None):
     if not restarted:
         say(style(BOLD, "BariStore %s" % VERSION))
         say()
-        first_start()
         local_network_first()
     port = free_port(saved.port if saved else None)
     running = Running(port, saved.key if saved else os.urandom(16).hex())
@@ -592,12 +559,11 @@ def serving(store, server, bridge, running, saved, restarted, kept, events):
         # An update's last build left its own view: it loads this run's page by itself, unless the port moved.
         if moved:
             bridge.load(running.url())
-    elif not restarted or moved:
-        # On an iPhone the page is shown in BariStore's own view (the setting). Else: this window may still show
-        # the page of the last run, at this address: brought in front, it loads this run's by itself (M8). Else opened.
-        own = bridge.hide and bridge.present(running.url(), bridge_mod.context(), state.settings()["theme"])
-        if not own and (moved or not bridge.window_shows(bridge_mod.context(), running.url())
-                        or not ashell.show_browser()):
+    elif not bridge.present(running.url(), bridge_mod.context(), state.settings()["theme"]) and (not restarted or moved):
+        # The page is shown in BariStore's own view, an update from a build that had none too. Where that cannot be:
+        # this window may still show the page of the last run, at this address: brought in front, it loads this
+        # run's by itself (M8). Else a-Shell's browser opens it.
+        if moved or not bridge.window_shows(bridge_mod.context(), running.url()) or not ashell.show_browser():
             show_page(running.url())
     if not restarted:
         say(style(GREEN, "▶") + " " + style(BOLD, "BariStore runs in this window."))

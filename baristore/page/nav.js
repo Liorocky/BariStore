@@ -804,13 +804,49 @@ function switchTab(next, slid) {
 /** While a field has the keyboard, the floating tab bar is not drawn (it rode on top of the keyboard). Told from
  *  the field that has the focus as it is, at each change: a field taken out of the page with the focus says
  *  nothing (the tab bar stayed away after setup, E1, M3). */
+const ROOM = 24;
+let seenH = innerHeight, keyboardH = 0, roomed = null;
 const typable = (el) => !!el?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), textarea");
 function checkTyping() {
-  const a = document.activeElement;
-  document.body.classList.toggle("typing", typable(a) && a.isConnected);
+  const a = document.activeElement, typing = typable(a) && a.isConnected;
+  document.body.classList.toggle("typing", typing);
+  if (!typing) unroom();       // the room a field near the bottom was given (below), gone with its focus
 }
 document.addEventListener("focusin", checkTyping);
 document.addEventListener("focusout", () => setTimeout(checkTyping, 0));
 visualViewport?.addEventListener("resize", checkTyping);
 // The web view gets smaller over the keyboard: the field typed in stays in sight (the page's own boxes scroll, not the document).
-addEventListener("resize", () => requestAnimationFrame(() => { if (typable(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" }); }));
+addEventListener("resize", () => requestAnimationFrame(() => {
+  const a = document.activeElement;
+  if (typable(a)) {
+    if (innerHeight < seenH) keyboardH = seenH - innerHeight;
+    a.scrollIntoView({ block: "nearest" });
+  } else seenH = innerHeight;
+}));
+/** A field near the bottom of a page (Install options' custom bundle ID, `#customid`): at focus the web view is still as
+ *  tall as before the keyboard, so the field lies where the keyboard will be and WebKit reveals it by panning the whole
+ *  document, a pan that stays once the view has shrunk. So before the keyboard comes, the field's page is scrolled the
+ *  least that puts the field's bottom ROOM px above the keyboard's top (the height seen last, else 45 % of the view), and
+ *  its content given the room it lacks while the field has the focus: WebKit has nothing to reveal. */
+function unroom() {
+  if (!roomed) return;
+  roomed.pc.style.paddingBottom = roomed.inline;
+  roomed = null;
+}
+document.addEventListener("focusin", (e) => {
+  unroom();         // a field before it, focus moved on with the keyboard up: its room is measured anew
+  const field = e.target;
+  const sc = typable(field) && !field.closest(".ov") ? field.closest(".pg > .sc") : null;
+  if (!sc) return;
+  const view = Math.max(seenH, innerHeight);
+  const lacks = field.getBoundingClientRect().bottom + ROOM - (innerHeight - (innerHeight < seenH ? 0 : keyboardH || view * .45));
+  if (lacks <= 0) return;
+  const pc = sc.firstElementChild;
+  if (!pc) return;
+  const to = sc.scrollTop + lacks, more = to + sc.clientHeight - (pc.offsetTop + pc.offsetHeight);
+  if (more > 0.5) {
+    roomed = { pc, inline: pc.style.paddingBottom };
+    pc.style.paddingBottom = `calc(${getComputedStyle(pc).paddingBottom} + ${Math.ceil(more)}px)`;
+  }
+  sc.scrollTop = to;
+});

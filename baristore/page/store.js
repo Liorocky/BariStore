@@ -298,6 +298,7 @@ function advancedHtml(app, p) {
       <div class="radio"></div><div class="grow"><div class="b">${esc(channelName(a, x))} <span class="muted" style="font-weight:400">${ver(versionOf(a, x))}</span></div>
       <div class="muted small" dir="auto">${esc(x.source)}${x.date ? " · " + esc(String(x.date).slice(0, 10)) : ""}${x.size ? " · " + Math.round(x.size / 1e6) + " MB" : ""}</div>
       ${x.warning ? `<div class="note">${esc(tr(x.warning))}</div>` : ""}</div></div>`)}`;
+  // #customid (the custom bundle ID) is the field at a page's very bottom: nav.js makes room for the keyboard before it has the focus.
   const choice = (c) => `<div class="choice ${c.id === picked.id ? "on" : ""}" role="button" data-id="${esc(c.id)}" onclick="pickChoice(this.dataset.id)">
       <div class="radio"></div><div class="grow"><div class="b ell">${esc(c.title)}</div>
       ${c.note ? `<div class="muted small ell">${esc(c.note)}</div>` : ""}${c.hint ? `<div class="muted small">${esc(c.hint)}</div>` : ""}

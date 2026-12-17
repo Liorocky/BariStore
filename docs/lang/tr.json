@@ -130,5 +130,6 @@
  "Open a specific app": "Uygulamaya özel tıklama",
  "or": "veya",
  "Paste this command into the app": "Bu komutu uygulamaya yapıştırın",
- "Developer documentation ↗": "Geliştiriciler için dokümantasyon ↗"
+ "Developer documentation ↗": "Geliştiriciler için dokümantasyon ↗",
+ "In BariStore, Options › Shortcuts › Add to Home Screen does it with a profile, no Shortcut.": "BariStore'da Seçenekler › Kestirmeler › Ana Ekrana Ekle bunu bir profille yapar, kestirme gerekmez."
 }

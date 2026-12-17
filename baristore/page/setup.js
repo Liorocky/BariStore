@@ -110,7 +110,8 @@ VIEWS.setup = () => {
       <h1 class="center">${t("All set")}</h1>
       <div class="card" style="margin-top:22px"><div class="li">${sq("phone", COLOURS.blue)}<div class="grow t">${t("Paired with {0}", esc(st.device_name || t("this device")))}</div></div>
         <div class="li">${st.signed_in ? sq("person", COLOURS.brand) : sq("cert", COLOURS.purple)}<div class="grow t ell" dir="auto">${who}</div></div></div>
-      <div class="end"><button class="btn" onclick="setupDone()">${t("Open the store")}</button>${again}</div>`;
+      <div class="end"><button class="btn" onclick="setupDone()">${t("Open the store")}</button>
+        <button class="btn sec" onclick="addHome('')">${ic("plus")}<span>${t("Add to Home Screen")}</span></button>${again}</div>`;
   }
   return `<div class="setup">${top}${body}</div>`;
 };

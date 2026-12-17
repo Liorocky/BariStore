@@ -38,6 +38,11 @@ function openLink(l) {
     inform({ link: l.id, title: "This link cannot be opened.", message: l.error, html: linkText(l), run: done });
     return;
   }
+  if (l.kind === "jit" || l.kind === "lcjit") {       // a Home Screen icon: the tap was the ask
+    done();
+    act("jit", { bundle_id: l.bundle_id, name: l.name, lc: l.kind === "lcjit" }).then((r) => { if (!r.ok) toast(r.message, true); });
+    return;
+  }
   if (l.choices) { chooseApp(l, l.have || ""); return; }
   if (l.kind === "app") { done(); linkTo("featured", [appPage(l.key, l.version)]); return; }
   if (l.kind === "ipa") { done(); ipaFromLink(l.url); return; }

@@ -130,5 +130,6 @@
  "Open a specific app": "Открыть конкретное приложение",
  "or": "или",
  "Paste this command into the app": "Вставьте эту команду в приложение",
- "Developer documentation ↗": "Документация для разработчиков ↗"
+ "Developer documentation ↗": "Документация для разработчиков ↗",
+ "In BariStore, Options › Shortcuts › Add to Home Screen does it with a profile, no Shortcut.": "В BariStore «Параметры» › «Команды» › «На экран „Домой“» делает это через профиль, без команды."
 }

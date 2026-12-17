@@ -137,7 +137,7 @@
 .sctabs { gap: 8px; margin-top: 10px; }
 .sctabs button { flex: none; font-weight: 600; font-size: 15px; padding: 8px 14px; border-radius: 999px; background: var(--chip); }
 .sctabs button[aria-selected="true"] { background: var(--acc); color: var(--bg); }
-.sccards { align-items: stretch; gap: 12px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; margin-top: 12px; padding-bottom: 6px; }
+.sccards { align-items: flex-start; gap: 12px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; margin-top: 12px; padding-bottom: 6px; }
 .shortcut { flex: none; width: min(420px, calc(100% - 24px)); scroll-snap-align: start; background: var(--card); border-radius: 22px; padding: 16px; }
 .shortcut h3 { margin: 0 0 4px; font-size: 17px; }
 .shortcut p { margin: 0; }
@@ -146,7 +146,11 @@
 .actions li::before { content: counter(a); position: absolute; inset-inline-start: 12px; top: 9px; font-weight: 700; color: var(--acc); }
 .actions li.plain { counter-increment: none; background: none; padding: 0; }
 .actions li.plain::before { content: none; }
-.actions li.plain select.pick { max-width: 100%; }
+.shortcut select.pick { max-width: 100%; }
+.shortcut .addhome { margin-top: 14px; }
+.shortcut .addhome + p { margin-top: 8px; }
+.shortcut .disc { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 8px; padding: 10px 0 2px; font-size: 15px; font-weight: 600; color: var(--acc); text-align: start; }
+.shortcut .disc .chev { color: var(--acc); }
 .actions li.row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .actions li.row::before { top: 50%; transform: translateY(-50%); }
 .actions .cmd { background: var(--card); }
@@ -220,7 +224,7 @@ ol.how { margin: 12px 0 0; padding-inline-start: 20px; font-size: 14px; color: v
 ol.how li { margin: 5px 0; }
 
 /* ---------------------------------------------------------------- the tab bar, floating; an iPad's sidebar */
-#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: calc(12px + env(safe-area-inset-bottom));
+#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: max(12px, calc(env(safe-area-inset-bottom) - 8px));
   width: min(360px, calc(100% - 28px)); height: 62px; padding: 5px; border-radius: 999px; display: flex; background: var(--bar);
   box-shadow: var(--float); touch-action: none; user-select: none; -webkit-user-select: none; }
 #tabs[hidden] { display: none; }
@@ -270,9 +274,12 @@ body.typing #tabs { visibility: hidden; }
 }
 
 /* ---------------------------------------------------------------- what floats over the page */
-.ov { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; }
-.ov::before { content: ""; position: absolute; inset: 0; background: var(--dim); animation: fade .25s ease-out both; }
-.ov > * { position: relative; }
+/* The view ends at the keyboard's top, so an alert is centred in the space above it, as iOS's is. One taller than that
+   (a device on its side, the keyboard up) scrolls inside the overlay from its top, never cut: `margin: auto` centres
+   what fits and, unlike `place-items`, never pushes the rest above the top. The dim stays put as it scrolls. */
+.ov { position: fixed; inset: 0; z-index: 40; display: flex; overflow-y: auto; overscroll-behavior: contain; padding: 24px; }
+.ov::before { content: ""; position: fixed; inset: 0; background: var(--dim); animation: fade .25s ease-out both; }
+.ov > * { position: relative; flex: none; margin: auto; }
 .ov.out { pointer-events: none; }
 .ov.out::before { animation: fadeout .2s ease-in forwards; }
 .ov.out > * { animation: popout .2s ease-in forwards; }
@@ -281,7 +288,7 @@ body.typing #tabs { visibility: hidden; }
 @keyframes pop { from { opacity: 0; transform: scale(1.1); } }
 @keyframes popout { to { opacity: 0; transform: scale(.94); } }
 /* An alert, iOS's: a title, a message, buttons side by side or one under another. */
-.alert { width: min(300px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border-radius: 22px; background: var(--hud);
+.alert { width: min(300px, 100%); display: flex; flex-direction: column; border-radius: 22px; background: var(--hud);
   overflow: hidden; animation: pop .32s var(--spring) both; }
 .alert.wide { width: min(360px, 100%); }
 /* A link's addresses, whole and broken anywhere: a long one never widens the alert (E8). */

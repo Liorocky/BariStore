@@ -68,16 +68,15 @@ their Options › Switch to a-Shell made instead of setting up: [switching.md](s
 | `baristore log` | the log and a short report, for help |
 | `baristore --version` | |
 
-The first start shows what to set once (Developer Mode, a loopback VPN, Local Network) and waits for Return. Before
-the first pairing it sends one mDNS question to this device's own Wi-Fi address, so iOS asks for Local Network
-access while a-Shell is in front; refused, the terminal says where to allow it.
+Before the first pairing the first start sends one mDNS question to this device's own Wi-Fi address, so iOS asks
+for Local Network access while a-Shell is in front; refused, the terminal says where to allow it.
 
 ## The store page
 
 `baristore` runs the store in its a-Shell window: a small HTTP server on a port of `127.0.0.1`, under an address
-with a random key, shown in a-Shell's own web view (`internalbrowser`); on an iPhone, in a web view of BariStore's own
-over a-Shell's window, which UIKit sizes above the keyboard and turns with the device (Options › Appearance › Hide
-a-Shell's navigator bar). The page asks for the store's state about
+with a random key, shown in a web view of BariStore's own, over a-Shell's window (iPhone and iPad; untested on an iPad), which UIKit
+sizes above the keyboard and turns with the device. a-Shell's own web view (`internalbrowser`, its navigator bar
+hidden) shows it only where the own view cannot be presented. The page asks for the store's state about
 once a second and sends what you tap as actions. Long work runs as the one task at a time, on a thread of its own;
 the page shows its steps in a square in the middle and asks its questions (a code, a choice) in alerts, and keeps
 answering meanwhile. Every task has **Cancel**: the task stops at its next step, and what it already did stays
@@ -322,7 +321,8 @@ its source, and the one tapped opens.
 
 On an iPhone a-Shell runs a link's command only after the command running in that window (BariStore itself).
 While BariStore runs, the bridge takes the link from a-Shell's own handler (put back as BariStore quits), so the
-link opens at once and no command is queued; without the bridge it opens once BariStore is quit. On an iPad a link opens a new window: the store brings its own window in front, shows the link there and
+link opens at once and no command is queued; without the bridge it opens once BariStore is quit. The commands of a
+Home Screen profile (`baristore`, `baristore open jit|lcjit ID`) are taken the same way. On an iPad a link opens a new window: the store brings its own window in front, shows the link there and
 closes the new one. The `test` branch alone has a page of test links, `docs/dev/links.html`.
 
 ## JIT

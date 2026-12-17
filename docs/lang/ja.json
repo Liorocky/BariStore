@@ -130,5 +130,6 @@
  "Open a specific app": "アプリを指定して開く",
  "or": "または",
  "Paste this command into the app": "このコマンドをアプリに貼り付けてください",
- "Developer documentation ↗": "開発者向けドキュメント ↗"
+ "Developer documentation ↗": "開発者向けドキュメント ↗",
+ "In BariStore, Options › Shortcuts › Add to Home Screen does it with a profile, no Shortcut.": "BariStore の「オプション」›「ショートカット」›「ホーム画面に追加」で、ショートカットなしにプロファイルで行えます。"
 }

@@ -130,5 +130,6 @@
  "Open a specific app": "فتح تطبيق محدد",
  "or": "أو",
  "Paste this command into the app": "الصق هذا الأمر في التطبيق",
- "Developer documentation ↗": "وثائق المطورين ↗"
+ "Developer documentation ↗": "وثائق المطورين ↗",
+ "In BariStore, Options › Shortcuts › Add to Home Screen does it with a profile, no Shortcut.": "في BariStore، الخيارات › الاختصارات › إضافة إلى الشاشة الرئيسية تفعل ذلك بملف تعريف، دون اختصار."
 }

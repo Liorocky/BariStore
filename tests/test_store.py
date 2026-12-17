@@ -1691,6 +1691,48 @@ class MobileData(NetCase):
         t.join(10)
         self.assertEqual(out, ["session"])
 
+    def test_a_jit_the_page_started_waits_for_the_loopback_vpn(self):
+        # The page's button or a Home Screen icon: connect it (Clash Mi), come back, and it goes on. Cancel ends the wait.
+        a, calls = self.app, []
+        self.net.update(wifi=True, vpn=False)
+        a.device = lambda wait=True, airplane=False, force=False: calls.append(airplane) or "session"
+        a.task_request = {"action": "jit"}
+        out = []
+        t = threading.Thread(target=lambda: out.append(a.jit_session()), name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "vpn":
+            time.sleep(0.005)
+        self.assertEqual((a.i["task"]["step"], calls), ("Connect the loopback VPN.", []))
+        self.net["vpn"] = True
+        t.join(10)
+        self.assertEqual((out, calls), (["session"], [True]))
+        self.net["vpn"] = False
+        raised = []
+
+        def waits():
+            try:
+                a.jit_session()
+            except app_mod.Cancelled as e:
+                raised.append(e)
+        t = threading.Thread(target=waits, name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "vpn":
+            time.sleep(0.005)
+        a.cancelled.set()
+        t.join(10)
+        a.cancelled.clear()
+        self.assertEqual((len(raised), calls), (1, [True]))
+
+    def test_a_shortcuts_jit_fails_at_once_without_the_loopback_vpn(self):
+        self.net.update(wifi=True, vpn=False)
+        self.session.VPN_WAIT = 0.01
+        self.addCleanup(setattr, self.session, "VPN_WAIT", 5)
+        self.app.task_request = {"action": "jit", "command": True}
+        self.app.wait_for = lambda *args: self.fail("a Shortcut's command does not wait")
+        with self.assertRaises(app_mod.TaskError) as e:
+            self.in_task(self.app.jit_session)
+        self.assertEqual(str(e.exception), self.session.NO_VPN)
+
     def test_a_check_that_fails_stays_waiting(self):
         a, calls = self.app, []
 

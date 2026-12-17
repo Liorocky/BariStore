@@ -11,6 +11,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -91,8 +92,12 @@ class WebView(Obj):
     kinds = ("WKWebView",)
 
     def __init__(self, url, nav=None):
-        super().__init__(url=url, swipes=True, window=True, reloads=0, up=Hosting(nav) if nav else None,
+        super().__init__(url=url, swipes=True, window=True, reloads=0, blanked=0, up=Hosting(nav) if nav else None,
                          history=History(["http://localhost/wasm.html", url]))
+
+    def loadHTMLString_baseURL_(self, text, base):
+        self.blanked += 1
+        self.url = "about:blank"
 
     def setAllowsBackForwardNavigationGestures_(self, on):
         self.swipes = on
@@ -481,10 +486,10 @@ class BridgeTest(unittest.TestCase):
         self.assertTrue(self.b.start(URL))
         for _ in range(bridge.NAV_AGAIN):
             self.nav.hidden = False
-            self.assertTrue(self.b.hide_bar())
+            self.assertTrue(self.b.hide_nav())
             self.assertTrue(self.nav.hidden)
         self.nav.hidden = False
-        self.assertFalse(self.b.hide_bar())
+        self.assertFalse(self.b.hide_nav())
         self.assertFalse(self.nav.hidden)               # left shown
         self.assertEqual(self.nav.retained, 0)
         self.assertTrue(self.b.state()["on"])
@@ -521,13 +526,18 @@ class BridgeTest(unittest.TestCase):
         self.assertTrue(self.b.start(URL))
         self.rt.app.scenes.append(Scene("w3", WebView(URL + "?w=w3")))
         self.assertEqual(self.b.windows(), ["w1", "w3"])
+        self.b.own = bridge.Own(None, None, "w3")       # BariStore's own view's window first, once
+        self.assertEqual(self.b.windows(), ["w3", "w1"])
+        self.b.page_url = ""
+        self.assertEqual(self.b.windows(), ["w3"])
+        self.b.own = None
         del self.rt.classes["UIDevice"]
         self.assertFalse(self.b.ipad())
         self.assertFalse(Bridge(None).ipad())
         self.assertEqual(Bridge(None).windows(), [])
 
     def catch(self, wants=lambda: True):
-        got = queue.Queue()
+        got = self.ran = queue.Queue()
         self.assertTrue(self.b.catch_links(got.put, wants))
         return got
 
@@ -546,12 +556,35 @@ class BridgeTest(unittest.TestCase):
         got = self.catch()
         other, mine = context("ashell://ls%20-l"), context("ashell://baristore%20open%20app%20a.b")
         sets = [[other], [mine, other], [], [context("ashell://baristore%20open%20app%20%27x")],
-                [context(ValueError("no URL"))], [context("")]]
+                [context(ValueError("no URL"))], [context("")], [context("ashell://baristore%20openjit")],
+                [context("ashell://baristore%20openjit%20a%20b%20c")], [context("ashell://baristore%20openjit%20lc%20a")],
+                [context("ashell://baristore%20refresh")], [context("ashell://baristore%20log")],
+                [context("ashell://baristore"), other]]
         for contexts in sets:
             self.rt.original_calls.clear()
             self.rt.native(*contexts)
             self.assertEqual(self.rt.original_calls, [("this", "cmd", "scene", contexts)], contexts)
         self.assertTrue(got.empty())
+        self.b.stop()
+
+    def test_the_icon_of_the_store_is_answered_at_once(self):
+        got = self.catch()
+        self.rt.native(context("ashell://baristore"))
+        self.rt.native(context("ashellmini://baristore"))
+        self.assertEqual((self.rt.original_calls, got.empty()), ([], True))     # no command is queued
+        until = time.monotonic() + 5
+        while "\n".join(log_mod.recent()).count("BariStore's icon was tapped while it runs") < 2 and time.monotonic() < until:
+            time.sleep(0.01)
+        self.b.stop()
+        self.assertEqual("\n".join(log_mod.recent()).count("BariStore's icon was tapped while it runs"), 2)
+
+    def test_a_jit_icon_is_a_link(self):
+        got = self.catch()
+        self.rt.native(context("ashell://baristore%20open%20jit%20com.a.b"),
+                       context("ashellmini://baristore%20open%20lcjit%20com.c.d"))
+        self.assertEqual([got.get(timeout=5), got.get(timeout=5)],
+                         [links.read(["jit", "com.a.b"]), links.read(["lcjit", "com.c.d"])])
+        self.assertEqual(self.rt.original_calls, [])
         self.b.stop()
 
     def test_a_store_that_quits_leaves_links_to_a_shell(self):
@@ -658,7 +691,7 @@ class BridgeTest(unittest.TestCase):
         b = Bridge.make()
         self.assertIsNone(b.rt)
         self.assertFalse(b.start(URL))
-        self.assertFalse(b.hide_bar() or b.reload() or b.shown() or b.window_shows("w1", URL) or b.catch_links(None, None)
+        self.assertFalse(b.hide_nav() or b.reload() or b.shown() or b.window_shows("w1", URL) or b.catch_links(None, None)
                          or b.clear_history())
         self.assertFalse(b.to_window("w1", "w2"))
         b.stop(to_terminal=True)
@@ -675,11 +708,6 @@ class OwnViewTest(unittest.TestCase):
         self.wv = WebView(URL, Nav())
         self.rt.app.scenes = [Scene("w1", self.wv, self.rt.window), Scene("w2", None, Window(Root(self.rt)))]
         self.b = Bridge(self.rt)
-        self.shown = []
-        saved = bridge.ashell.show_page, bridge.SWAP
-        bridge.ashell.show_page = lambda url: self.shown.append(url) or True
-        bridge.SWAP = 0
-        self.addCleanup(lambda: (setattr(bridge.ashell, "show_page", saved[0]), setattr(bridge, "SWAP", saved[1])))
 
     def own(self):
         return self.b.own.vc
@@ -728,10 +756,6 @@ class OwnViewTest(unittest.TestCase):
         self.assertFalse(self.b.present(URL, "w1", "system"))
         self.assertEqual((self.rt.made, self.rt.events), ([], []))
         self.rt.root.presented = None
-        self.rt.model = "iPad"
-        self.assertFalse(self.b.present(URL, "w1", "system"))
-        self.assertEqual((self.rt.made, self.rt.window.ended), ([], 0))
-        self.rt.model = "iPhone"
         del self.rt.classes["UIColor"]                          # a step after both were made
         self.assertFalse(self.b.present(URL, "w1", "system"))
         self.assertEqual([m.retained for m in self.rt.made], [0, 0])
@@ -820,64 +844,59 @@ class OwnViewTest(unittest.TestCase):
         self.b.look("dark")
         self.assertEqual(self.own().sent["setOverrideUserInterfaceStyle_"], 1)
 
-    def test_the_setting_on_an_iphone(self):
-        self.assertTrue(self.b.start(URL))                      # a-Shell's browser shows the page
+    def test_a_shells_browser_that_shows_the_page_is_blanked_as_the_own_view_comes(self):
+        other = WebView(URL, Nav())
+        self.rt.app.scenes.append(Scene("w3", other))
+        elsewhere = WebView("http://localhost/wasm.html")
+        self.rt.app.scenes.append(Scene("w4", elsewhere))
+        self.assertTrue(self.b.start(URL))                      # a-Shell's browser has it: taken, bar hidden
         self.assertTrue(self.wv.up.nav.hidden)
-        self.b.bar_setting(False, URL, "system")                # off: the bar shows again
-        self.assertFalse(self.wv.up.nav.hidden)
-        self.assertFalse(self.b.state()["bar"])
-        self.assertIsNone(self.b.own)
-        self.b.bar_setting(True, URL, "dark")                   # on: the page moves to its own view
-        self.assertIsNotNone(self.b.own)
-        self.assertEqual(self.b.own.window, "w1")
-        self.assertTrue(self.wv.swipes)                         # a-Shell's browser put back
-        self.assertEqual((self.b.views, self.wv.retained, self.shown), ([], 0, []))
-        self.assertEqual(self.own().sent["setOverrideUserInterfaceStyle_"], 2)
-        self.assertTrue(self.b.state()["on"])
-        self.b.bar_setting(True, URL, "dark")                   # already: nothing more
+        self.assertTrue(self.b.present(URL, "w1", "dark"))
+        self.assertEqual((self.wv.blanked, other.blanked, elsewhere.blanked), (1, 1, 0))    # taken or not
+        self.assertEqual((self.b.views, self.wv.retained, other.retained), ([], 0, 0))      # all put back
+        self.assertTrue(self.wv.swipes and not self.wv.up.nav.hidden)
+        self.assertEqual(self.b.state(), {"on": True, "own": True, "bar": True, "edges": True, "links": False})
+        self.assertEqual(self.b.windows(), ["w1"])              # its own view's window only: the browsers show nothing
         self.assertEqual(len(self.rt.made), 2)
-        self.b.bar_setting(False, URL, "dark")                  # off: a-Shell's browser, then the own view goes
-        self.assertEqual(self.shown, [URL])
-        self.assertEqual(self.rt.events, ["present", "dismiss"])    # no hideWebView: it would hide the browser
-        self.assertEqual(([m.retained for m in self.rt.made], self.b.own, self.rt.center.posted), ([0, 0], None, []))
-        self.assertFalse(self.b.state()["on"])
-        self.assertTrue(self.b.start(URL))                      # a-Shell's browser has the page: taken, bar shown
-        self.assertFalse(self.wv.up.nav.hidden)
-        self.assertEqual(self.b.state(), {"on": True, "own": False, "bar": False, "edges": True, "links": False})
 
-    def test_a_shells_browser_blanked_as_the_own_view_comes(self):
-        loads = []
-        self.wv.loadHTMLString_baseURL_ = lambda text, base: loads.append(text.value)
+    def test_a_browser_that_cannot_be_blanked_is_logged_and_put_back(self):
         self.assertTrue(self.b.start(URL))
-        self.b.bar_setting(True, URL, "system")
-        self.assertEqual(loads, [""])
+        self.wv.loadHTMLString_baseURL_ = None                  # not callable: the step fails
+        self.assertTrue(self.b.present(URL, "w1", "dark"))
+        self.assertEqual((self.b.views, self.wv.retained, self.wv.swipes), ([], 0, True))
+        self.assertIn("a-Shell's browser keeps the page", "\n".join(log_mod.recent()))
 
-    def test_the_setting_on_an_ipad_or_where_the_own_view_fails(self):
-        for fail in ("ipad", "present"):
-            self.rt = self.b.rt = FakeRuntime()
-            self.wv = WebView(URL, Nav())
-            self.rt.app.scenes = [Scene("w1", self.wv, self.rt.window)]
-            self.b.views, self.b.on, self.b.own = [], False, None
-            if fail == "ipad":
-                self.rt.model = "iPad"
-            else:
-                del self.rt.classes["UIColor"]
-            self.assertTrue(self.b.start(URL))
-            self.assertTrue(self.wv.up.nav.hidden)
-            self.b.bar_setting(False, URL, "system")
-            self.assertFalse(self.wv.up.nav.hidden, fail)
-            self.assertFalse(self.b.hide_bar())                 # off: not hidden again
-            self.b.bar_setting(True, URL, "system")
-            self.assertTrue(self.wv.up.nav.hidden, fail)
-            self.assertEqual((self.b.own, self.rt.made if fail == "ipad" else [m.retained for m in self.rt.made]),
-                             (None, [] if fail == "ipad" else [0, 0]), fail)
-            self.assertEqual(self.b.state()["bar"], True)
-        self.b.hide = False
-        self.assertEqual(self.b.state()["bar"], False)
-        self.wv.up.nav.hidden = False
-        self.assertTrue(self.b.start(URL))
-        self.assertFalse(self.wv.up.nav.hidden)                 # a page loaded with the setting off: the bar stays
-        Bridge(None).bar_setting(True, URL, "system")           # off a device: nothing
+    def test_it_is_the_view_on_an_ipad_too(self):
+        self.rt.model = "iPad"
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        self.assertEqual((self.b.own.window, self.b.windows()), ("w1", ["w1"]))
+        self.assertFalse(self.b.catch_links(lambda link: None, lambda: True))     # links stay the iPhone's
+
+    def test_a_background_task_while_the_browser_asks(self):
+        app = self.rt.app
+        tasks = []
+        app.beginBackgroundTaskWithName_expirationHandler_ = lambda name, handler: tasks.append((name.value, handler, "begin")) or 7
+        app.endBackgroundTask_ = lambda task: tasks.append(task)
+        end = self.b.keep_running(30)
+        self.assertEqual(tasks, [("BariStore", None, "begin")])
+        end()
+        end()                                                   # once
+        self.assertEqual(tasks[1:], [7])
+        # Ended at its time at the latest.
+        end = self.b.keep_running(0.05)
+        deadline = time.monotonic() + 5
+        while len(tasks) < 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(tasks[2:], [("BariStore", None, "begin"), 7])
+        end()
+        self.assertEqual(len(tasks), 4)
+        # Nothing to end where there is none: no runtime, a refusal, a main thread that does not answer.
+        Bridge(None).keep_running(1)()
+        app.beginBackgroundTaskWithName_expirationHandler_ = lambda name, handler: 0
+        self.b.keep_running(1)()
+        self.rt.stuck = True
+        self.b.keep_running(1)()
+        self.assertEqual(len(tasks), 4)
 
     def test_off_a_device_nothing_of_it(self):
         b = Bridge(None)

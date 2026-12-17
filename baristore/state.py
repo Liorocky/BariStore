@@ -117,9 +117,8 @@ def read_text(name, default=""):
 # Keep the original identifier for a certificate's installs, issue 57),
 # whether setup is done, the anisette server chosen in Options ("" =
 # automatic), the anisette servers the user added, the sources whose news
-# is off, and whether a-Shell's navigator bar is hidden (on an iPhone: the
-# page in BariStore's own view, 1.5.1).
-DEFAULTS = {"theme": "system", "language": "", "oled": True, "hide_bar": True, "increased_memory": False,
+# is off.
+DEFAULTS = {"theme": "system", "language": "", "oled": True, "increased_memory": False,
             "remove_extensions": False, "install_main_profile": "", "keep_id": True, "setup_done": False,
             "anisette": "", "anisette_servers": [], "jit_scripts": {}, "news_off": []}
 

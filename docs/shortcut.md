@@ -2,6 +2,8 @@
 
 Made once in the **Shortcuts** app with a-Shell's **Execute Command** and **Execute Long Command** actions.
 BariStore shows the same steps in Options › Shortcuts, with each command ready to copy.
+BariStore and an app to open with JIT can also go on the Home Screen
+[with a profile](#add-to-the-home-screen-with-a-profile), with no Shortcut.
 
 - [BariStore on the Home Screen](#baristore-on-the-home-screen): one tap opens the store.
 - [Refresh all](#refresh-all): renews every app, in the background too.
@@ -25,6 +27,19 @@ Name it **BariStore**, then ⓘ › **Add to Home Screen**. While BariStore runs
 
 <img src="icon.png" width="60" alt="BariStore's icon"> Its icon: touch and hold it, **Save to Photos**, then choose it
 in **Add to Home Screen**.
+
+## Add to the Home Screen with a profile
+
+Options › Shortcuts › **BariStore on the Home Screen** or **Open an app with JIT** › **Add to Home Screen** (and the
+last screen of setup, for BariStore): BariStore makes a configuration profile with a Web Clip, whose address is
+a-Shell's URL scheme (`ashell://baristore`; for JIT a link, `ashell://baristore%20open%20jit%20APP`, or `lcjit` for
+an app in LiveContainer; `ashellmini` in a-Shell mini), and hands it to Safari. Then **Settings › Profile Downloaded
+› Install**: the icon appears on the Home Screen, and a tap opens BariStore, which starts JIT at once (no question:
+the tap is the ask). If the loopback VPN is not connected, BariStore waits for it: connect it (Clash Mi), come back,
+and the app opens; on mobile data it asks for Airplane Mode on and off as any JIT task does. Cancel ends the wait.
+Refresh all and Refresh by itself stay Shortcuts. To remove it, delete
+the icon, or the profile in Settings › General › VPN & Device Management. Adding the same icon again replaces it.
+Untested on device.
 
 ## Refresh all
 

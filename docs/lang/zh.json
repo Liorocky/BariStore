@@ -130,5 +130,6 @@
  "Open a specific app": "打开指定应用",
  "or": "或",
  "Paste this command into the app": "将此命令粘贴到应用中",
- "Developer documentation ↗": "开发者文档 ↗"
+ "Developer documentation ↗": "开发者文档 ↗",
+ "In BariStore, Options › Shortcuts › Add to Home Screen does it with a profile, no Shortcut.": "在 BariStore 中，选项 › 快捷指令 › 添加到主屏幕，用描述文件完成，无需快捷指令。"
 }

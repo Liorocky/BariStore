@@ -14,7 +14,7 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
 * The browser is one WKWebView per window, SceneDelegate's `webView` ("The
   WkWebView used for browsing", SceneDelegate.swift:5352).
 * The "a-Shell navigator" bar (a SwiftUI NavigationView, its four buttons)
-  is hidden, the owner's S6; SwiftUI may show it again, so the page asks for
+  is hidden in the fallback, the owner's S6; SwiftUI may show it again, so the page asks for
   it again when its size changes, a few times at most.
 * "hideWebView", a-Shell's own notification (ContentView.swift:1523-1528),
   takes every window back to its terminal (M19, S20); "showWebView" with a
@@ -41,10 +41,11 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
   a-Shell's layout never touches it. a-Shell's browser is not opened (its
   keyboard code returns at once), and a-Shell gives its terminal no keyboard
   while something is presented over its root (SceneDelegate.swift:6029-6110).
-  Public UIKit and WebKit API only. It is closed at every end of BariStore
-  with the terminal back, and handed over to the next build at an update
-  (`hand_over`). On an iPad, with the setting off (Appearance › Hide a-Shell's
-  navigator bar) or where a step fails, a-Shell's browser is used as before.
+  Public UIKit and WebKit API only. It is the page's one view, on an iPhone and
+  an iPad (untested on an iPad): closed at every end of BariStore with the
+  terminal back, and handed over to the next build at an update (`hand_over`).
+  a-Shell's browser, its navigator bar hidden, is the fallback only where the
+  own view cannot be presented (no runtime, a step that fails).
 
 Public calls but one (_clear, looked for first): the Objective-C runtime (objc_getClass, sel_registerName,
 objc_msgSend, class_getInstanceVariable, object_getIvar, class_getInstanceMethod, method_getImplementation,
@@ -66,13 +67,11 @@ import ctypes
 import itertools
 import queue
 import threading
-import time
 
-from . import ashell, links, state as state_mod
+from . import ashell, links
 from .log import line as log
 
 MAIN_WAIT = 3.0         # seconds a call on the main thread may take; later, the bridge is let go
-SWAP = 0.8              # seconds a-Shell's browser has to show the page before BariStore's own view goes
 NAV_AGAIN = 6           # how many times the navigator bar is hidden again (SwiftUI showing it each time)
 
 _id, _sel, _bool, _long, _ulong = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_long,
@@ -361,8 +360,7 @@ class Bridge:
         self.views = []
         self.page_url = ""
         self.given_up = False           # a step failed: a-Shell is left as it is
-        self.own = None                 # BariStore's own view (Own), on an iPhone
-        self.hide = True                # the setting hide_bar: a-Shell's navigator bar hidden, the own view used
+        self.own = None                 # BariStore's own view (Own)
         self.catch = None               # what catch_links changed in a-Shell (Catch), until put back
         self.catch_lock = threading.Lock()
 
@@ -379,7 +377,6 @@ class Bridge:
             if own:
                 own["close"]()
             return cls(None)
-        bridge.hide = state_mod.settings()["hide_bar"]
         if own:
             bridge.own, bridge.on = Own(own["vc"], own["wv"], own["window"]), True
         return bridge
@@ -390,13 +387,13 @@ class Bridge:
         on an iPhone."""
         mine = self.own is not None
         return {"on": self.on, "own": mine,
-                "bar": self.on and (mine or self.hide and all(v.nav is not None for v in self.views)),
+                "bar": self.on and (mine or all(v.nav is not None for v in self.views)),
                 "edges": self.on and (mine or all(v.edge_off for v in self.views)),
                 "links": self.catch is not None}
 
     # ------------------------------------------------------------ the web views
     def start(self, page_url):
-        """Turns WebKit's swipes off and hides the navigator bar (the setting)
+        """Turns WebKit's swipes off and hides the navigator bar
         on each web view that shows `page_url`, those it did not yet, and
         answers whether it holds them (BariStore's own view is always held). Asked again as the page
         loads and comes in front (another window may show it now). A step
@@ -416,8 +413,7 @@ class Bridge:
                         view = next((v for v in self.views if v.web_view == wv), None)
                         if view is None:
                             view = self._take(wv)
-                        if self.hide:
-                            self._hide_bar(view)
+                        self._hide_nav(view)
                 if not self.on:
                     log("bridge: on%s" % (" (navigator bar hidden)" if self.state()["bar"] else ""))
                 self.on = True
@@ -456,21 +452,21 @@ class Bridge:
         self._edge(view, False)
         return view
 
-    def hide_bar(self):
+    def hide_nav(self):
         """The navigator bar hidden again where SwiftUI showed it (the page
         asks as its size changes); whether it is hidden everywhere."""
-        if self.rt is None or not self.on or not self.hide:
+        if self.rt is None or not self.on:
             return False
         with self.lock:
             try:
                 with self.rt.pool():
                     for view in self.views:
-                        self._hide_bar(view)
+                        self._hide_nav(view)
             except Exception as e:
                 log("bridge: the navigator bar stays (%s)" % e)
             return self.state()["bar"]
 
-    def _hide_bar(self, view):
+    def _hide_nav(self, view):
         """Hides the "a-Shell navigator" bar over `view` (S6); left as it is
         when it cannot be, or keeps coming back."""
         rt = self.rt
@@ -652,10 +648,12 @@ class Bridge:
         return self.own is not None and bool(window) and window == self.own.window
 
     def present(self, url, window, theme):
-        """On an iPhone, the page in a web view of BariStore's own, presented over a-Shell's window `window` (the
-        command's; else the only one, else the one in front); whether it is shown. A step that fails undoes what
-        was done: nothing is presented, and a-Shell's browser is used (the caller's)."""
-        if self.rt is None or self.own is not None or self.ipad():
+        """The page in a web view of BariStore's own, presented over a-Shell's window `window` (the command's;
+        else the only one, else the one in front); whether it is shown. a-Shell's browsers that still show the
+        page (an update from a build that used one, a page left by an earlier run) are blanked, so the hidden
+        page stops asking. A step that fails undoes what was done: nothing is presented, and a-Shell's browser is
+        used (the caller's)."""
+        if self.rt is None or self.own is not None:
             return False
         with self.lock:
             try:
@@ -664,7 +662,8 @@ class Bridge:
             except Exception as e:
                 log("bridge: no own view (%s): a-Shell's browser" % e)
                 return False
-            self.own, self.on = Own(vc, wv, where), True
+            self.own, self.on, self.page_url = Own(vc, wv, where), True, url
+            self._blank()
         log("bridge: the page in BariStore's own view")
         return True
 
@@ -801,47 +800,55 @@ class Bridge:
         except Exception as e:
             log("bridge: the own view keeps its theme (%s)" % e)
 
-    def bar_setting(self, hide, url, theme):
-        """The setting hide_bar as the page saved it. On an iPad, or where an own view cannot be: a-Shell's
-        navigator bar hidden or shown at once. On an iPhone, on: the page moves to an own view (a-Shell's browser
-        blanked and put back; it stays in its browser state under the own view, `_close_own` resets it);
-        off: a-Shell's browser shows the page and the own view goes once it has it. The page opens anew, at
-        Featured, in the other view."""
-        if self.rt is None:
-            return
-        with self.lock:
-            self.hide = hide
-            if hide and self.own is None and self.present(url, next(iter(self.windows()), ""), theme):
-                self._blank()
-                return
-            if not hide and self.own is not None:
-                ashell.show_page(url)
-                time.sleep(SWAP)
-                self._close_own(False)
-                self.on = bool(self.views)
-                return
-            if self.own is not None:
-                return
-            try:
-                with self.rt.pool():
-                    for view in self.views:
-                        view.nav_again = 0
-                        if hide:
-                            self._hide_bar(view)
-                        else:
-                            self._show_bar(view)
-            except Exception as e:
-                log("bridge: the navigator bar stays as it is (%s)" % e)
-
     def _blank(self):
-        """a-Shell's browsers that showed the page, blank and put back."""
+        """a-Shell's browsers that show the page (those the bridge took too), blank, and put back."""
         try:
             with self.rt.pool():
-                for view in self.views:
-                    self.rt.on_main(view.web_view, "loadHTMLString:baseURL:", [(_id, self.rt.string("")), (_id, None)])
+                shown = [v.web_view for v in self.views]
+                shown += [wv for wv in self._find_web_views() if wv not in shown]
+                for wv in shown:
+                    self.rt.on_main(wv, "loadHTMLString:baseURL:", [(_id, self.rt.string("")), (_id, None)])
         except Exception as e:
             log("bridge: a-Shell's browser keeps the page (%s)" % e)
         self._undo()
+
+    def keep_running(self, seconds):
+        """iOS suspends a-Shell within seconds behind another app, which has no background task of its own: a
+        UIApplication background task (public API, no handler) keeps it running while Safari asks for a profile.
+        Ended after `seconds` at the latest, never left (iOS ends an app whose task outlives its time). Returns
+        its `end()`, which may be called more than once; one that does nothing where there is no task."""
+        rt, ended, once = self.rt, threading.Event(), threading.Lock()
+        if rt is None:
+            return lambda: None
+        try:
+            app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+
+            def finish(task):       # on the main thread
+                if task:
+                    rt.send(app, "endBackgroundTask:", task, restype=None, argtypes=[_ulong])
+            # A begin that comes after its wait gave up is ended at once (`late`): never a task no one ends.
+            task = rt.main(lambda: rt.send(app, "beginBackgroundTaskWithName:expirationHandler:", rt.string("BariStore"),
+                                           None, restype=_ulong, argtypes=[_id, _id]), late=finish)
+        except Exception as e:
+            log("bridge: no background task (%s)" % e)
+            return lambda: None
+        if not task:
+            log("bridge: iOS gave no background task")
+            return lambda: None
+
+        def end():
+            with once:
+                if ended.is_set():
+                    return
+                ended.set()
+            try:
+                rt.main(lambda: finish(task), always=True)
+            except Exception as e:
+                log("bridge: the background task did not end (%s)" % e)
+        timer = threading.Timer(seconds, end)
+        timer.daemon = True
+        timer.start()
+        return end
 
     # ------------------------------------------------------------ iPad windows
     def ipad(self):
@@ -859,25 +866,28 @@ class Bridge:
             return False
 
     def windows(self):
-        """The windows (their sessions' identifiers) whose browser shows the page."""
-        if self.rt is None or not self.page_url:
+        """The windows (their sessions' identifiers) that show the page: BariStore's own view's first, then
+        those whose browser shows it."""
+        if self.rt is None:
             return []
         rt = self.rt
+        out = [self.own.window] if self.own is not None else []
+        if not self.page_url:
+            return out
         with self.lock:
             try:
                 with rt.pool():
                     app = rt.send(rt.cls("UIApplication"), "sharedApplication")
                     shows = rt.send(rt.cls("NSPredicate"), "predicateWithFormat:",
                                     rt.string("URL.absoluteString BEGINSWITH '%s'" % self.page_url), argtypes=[_id])
-                    out = []
                     for scene in rt.items(rt.send(app, "connectedScenes")):
                         wv = self._browser(scene)
                         if wv and rt.on_main(shows, "evaluateWithObject:", [(_id, wv)], ret=_bool):
                             out.append(rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier")))
-                    return out
+                    return [w for i, w in enumerate(out) if w not in out[:i]]
             except Exception as e:
                 log("bridge: could not list the windows (%s)" % e)
-                return []
+                return out
 
     def to_window(self, show, close):
         """Brings the window whose session is `show` in front and closes the
@@ -908,9 +918,11 @@ class Bridge:
     # ------------------------------------------------------------ links on an iPhone
     def catch_links(self, take, wants):
         """On an iPhone, BariStore's links tapped while it runs go to
-        `take(link)` (links.read's) at once, from a thread of their own:
+        `take(link)` (links.read's) at once, from a thread of their own, and
+        BariStore's own Home Screen icon (`baristore`: links.from_url) is
+        answered by the store being in front already:
         a-Shell's `scene:openURLContexts:` is replaced by one that takes a
-        set of BariStore's links and hands any other (another URL, a mixed
+        set of them and hands any other (another URL, a mixed
         set, one it cannot read, `wants()` false) to a-Shell's own, with the
         same arguments (S28). It never raises into Objective-C and never
         waits for the main thread it runs on. `stop` puts a-Shell's own
@@ -974,6 +986,9 @@ class Bridge:
             if args is None:
                 return
             try:
+                if isinstance(args, dict):
+                    log("bridge: BariStore's icon was tapped while it runs: the store is in front")
+                    continue
                 link = links.read(args)
                 log("bridge: a link came while BariStore runs (%s)" % (link["kind"] or "an error"))
                 take(link)

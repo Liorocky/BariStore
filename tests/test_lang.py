@@ -93,9 +93,27 @@ class Catalogs(unittest.TestCase):
             src = f.read()
         body = src[src.index("ENDS = ("):src.index("def ended")]
         titles = {t.replace("%s", "{0}") for t in re.findall(r'"([^"]+)"', body)}
-        self.assertEqual(len(titles), 57, titles)
+        self.assertEqual(len(titles), 60, titles)
         for code, catalog in self.catalogs.items():
             self.assertEqual(sorted(titles - set(catalog)), [], code)
+
+    def test_what_the_home_screen_says(self):
+        """The steps, answer, errors and names of Add to Home Screen (app.add_home, home.profile, main.show_again),
+        which no page text lists: each is in the sources and in every catalog."""
+        said = ["Making the profile", "Opening Safari", "Waiting for Safari", "The browser did not open.",
+                "The browser did not ask for the profile. Try again.",
+                "Downloaded. In Settings, tap Profile Downloaded, then Install.",
+                "BariStore is open in its other window.", "BariStore on the Home Screen", "{0} with JIT"]
+        src = ""
+        for name in ("app", "main", "home"):
+            with open(os.path.join(ROOT, "baristore", name + ".py"), encoding="utf-8") as f:
+                src += f.read()
+        for text in said:
+            self.assertIn('"%s"' % text, src)
+            for code, catalog in self.catalogs.items():
+                self.assertIn(text, catalog, code)
+        for code, catalog in self.catalogs.items():
+            self.assertNotIn("Hide a-Shell's navigator bar", catalog, code)
 
     def test_alike(self):
         first = set(self.catalogs["tr"])
