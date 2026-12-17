@@ -17,10 +17,20 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
   is hidden, the owner's S6; SwiftUI may show it again, so the page asks for
   it again when its size changes, a few times at most.
 * "hideWebView", a-Shell's own notification (ContentView.swift:1523-1528),
-  takes every window back to its terminal (M19, S20); "showWebView" with a
-  web view is a-Shell's own too: it lays that window's web view out for the
-  window's size again (ContentView.swift:1518-1522), which a-Shell does not
-  do for a rotation (`relayout`).
+  takes every window back to its terminal (M19, S20). On an iPhone a-Shell
+  sizes its web view at each keyboard notification (ContentView.swift:
+  1440-1535) and never after a turn: the bridge posts a "UIKeyboardWillHide
+  Notification" with no userInfo then, which it takes as a keyboard closing
+  (the page's usual place, either way up) and WebKit and a-Shell's other
+  observers ignore (`relayout`).
+* SwiftUI animates its own keyboard safe area while the web view shows,
+  a-Shell's frame follows at once: the page started low and slid up as the
+  keyboard closed; and WebKit insets its scroll view for the keyboard, so it
+  pans the page up to a field. On an iPhone, while BariStore runs, SwiftUI's
+  hosting view answers keyboardWillShow/HideWithNotification: and WebKit's
+  scroll views UIScrollView's _adjustForAutomaticKeyboardInfo:animated:
+  lastAdjustment: (WKWebViewIOS.mm, _keyboardChangedWithInfo) with nothing,
+  where iOS has them (`_keyboard_off`, logged).
 * On an iPhone a-Shell runs an ashell:// link's command after the command
   running in that window (SceneDelegate.swift:5671-5697, scene:
   openURLContexts:): BariStore's own, so the link waits for BariStore to
@@ -32,7 +42,7 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
 
 Public calls but one (_clear, looked for first): the Objective-C runtime (objc_getClass, sel_registerName,
 objc_msgSend, class_getInstanceVariable, object_getIvar, class_getInstanceMethod, method_getImplementation,
-method_setImplementation), NSInvocation and
+method_setImplementation, class_getName, class_getSuperclass, class_addMethod, method_getTypeEncoding), NSInvocation and
 performSelectorOnMainThread:withObject:waitUntilDone: (UIKit and WebKit are
 changed on the main thread only, and WebKit read there too, through an
 NSPredicate that answers yes or no) and NSNotificationCenter. Only that one
@@ -46,6 +56,7 @@ nothing. iOS keeps its system libraries in the shared cache, not as files:
 the runtime is opened, never looked for on disk (alpha.1 looked, so it never
 started). Untested on a device until the owner says so."""
 
+import contextlib
 import ctypes
 import queue
 import threading
@@ -54,6 +65,8 @@ from . import ashell, links
 from .log import line as log
 
 MAIN_WAIT = 3.0         # seconds a call on the main thread may take; later, the bridge is let go
+KEYBOARD_ANSWERS = ("keyboardWillShowWithNotification:", "keyboardWillHideWithNotification:")    # SwiftUI's hosting view
+KEYBOARD_INSET = "_adjustForAutomaticKeyboardInfo:animated:lastAdjustment:"     # UIScrollView's, which WebKit calls
 NAV_AGAIN = 6           # how many times the navigator bar is hidden again (SwiftUI showing it each time)
 
 _id, _sel, _bool, _long, _ulong = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_long,
@@ -89,6 +102,11 @@ class Runtime:
         o.class_getInstanceMethod.restype, o.class_getInstanceMethod.argtypes = _id, [_id, _sel]
         o.method_getImplementation.restype, o.method_getImplementation.argtypes = ctypes.c_void_p, [_id]
         o.method_setImplementation.restype, o.method_setImplementation.argtypes = ctypes.c_void_p, [_id, ctypes.c_void_p]
+        o.class_getName.restype, o.class_getName.argtypes = ctypes.c_char_p, [_id]
+        o.class_getSuperclass.restype, o.class_getSuperclass.argtypes = _id, [_id]
+        o.class_addMethod.restype = _bool
+        o.class_addMethod.argtypes = [_id, _sel, ctypes.c_void_p, ctypes.c_char_p]
+        o.method_getTypeEncoding.restype, o.method_getTypeEncoding.argtypes = ctypes.c_char_p, [_id]
         self.send_at = ctypes.cast(o.objc_msgSend, ctypes.c_void_p).value
         self.protos = {}
         self.stuck = False
@@ -158,6 +176,19 @@ class Runtime:
 
     def set_imp(self, method, address):
         self.objc.method_setImplementation(method, address)
+
+    def class_name(self, cls):
+        return (self.objc.class_getName(cls) or b"").decode("utf-8", "replace")
+
+    def superclass(self, cls):
+        return self.objc.class_getSuperclass(cls) or None
+
+    def type_encoding(self, method):
+        return self.objc.method_getTypeEncoding(method)
+
+    def add_method(self, cls, name, address, types):
+        """Whether `cls` got its own method `name` (not one it only inherits)."""
+        return self.objc.class_addMethod(cls, self.sel(name), address, types)
 
     def make_imp(self, function):
         """(the callback, its address) of a Python function as an implementation
@@ -263,6 +294,8 @@ class Bridge:
         self.given_up = False           # a step failed: a-Shell is left as it is
         self.catch = None               # what catch_links changed in a-Shell (Catch), until put back
         self.catch_lock = threading.Lock()
+        self.keyboard = []              # (Method, the implementation to put back) of the keyboard's answers made nothing
+        self.keyboard_tried = False
 
     @classmethod
     def make(cls):
@@ -301,6 +334,7 @@ class Bridge:
                         view = next((v for v in self.views if v.web_view == wv), None)
                         if view is None:
                             view = self._take(wv)
+                        self._keyboard_off(wv)
                         self._hide_bar(view)
                 if not self.on:
                     log("bridge: on%s" % (" (navigator bar hidden)" if self.state()["bar"] else ""))
@@ -355,23 +389,91 @@ class Bridge:
             return self.state()["bar"]
 
     def relayout(self):
-        """a-Shell lays each web view out again for its window's size (its own
-        "showWebView"): it never does after a rotation, and the page stayed
-        at the other way's height. Not on an iPad (its layout follows the
-        window); whether it was asked."""
+        """a-Shell never lays its web view out after a turn (the page stayed at
+        the other way's height): a keyboard notification does. A "UIKeyboard
+        WillHideNotification" with no userInfo is the one that closes the
+        keyboard for it (ContentView.swift:1440-1535: its keyboard height 0
+        and the web view in the page's usual place, either way up) and WebKit
+        and a-Shell's other observers ignore it (they need its frame). Not on
+        an iPad (its layout follows the window); whether it was posted."""
         if self.rt is None or not self.on or self.ipad():
             return False
         with self.lock:
             try:
                 with self.rt.pool():
                     center = self.rt.send(self.rt.cls("NSNotificationCenter"), "defaultCenter")
-                    for view in self.views:
-                        self.rt.on_main(center, "postNotificationName:object:",
-                                        [(_id, self.rt.string("showWebView")), (_id, view.web_view)])
+                    self.rt.on_main(center, "postNotificationName:object:",
+                                    [(_id, self.rt.string("UIKeyboardWillHideNotification")), (_id, None)])
                 return True
             except Exception as e:
                 log("bridge: could not lay the page out again (%s)" % e)
                 return False
+
+    def _keyboard_off(self, wv):
+        """On an iPhone, once `wv` is in its window: two answers to the
+        keyboard made nothing until `_undo`, each on its own (one that is not
+        there or fails leaves the other, and never gives the bridge up):
+        SwiftUI's hosting view (a-Shell's root views, their class) animating
+        its keyboard safe area, and WebKit's scroll views taking the
+        keyboard's inset, which lets WebKit pan the page up to a field on
+        every iOS (the viewport's interactive-widget does it from 27.3)."""
+        if self.keyboard_tried or self.ipad():
+            return
+        rt = self.rt
+        try:
+            window = rt.on_main(wv, "window", ret=_id)
+            root = window and rt.on_main(window, "rootViewController", ret=_id)
+            host = root and rt.on_main(root, "view", ret=_id)
+            noop = host and rt.imp(rt.method(rt.cls("NSObject"), "self"))  # ignores its arguments; the answer is ignored
+            if host and not noop:
+                raise Missing("NSObject's self")
+        except Exception as e:
+            log("bridge: the keyboard's answers stay (%s)" % e)
+            return
+        if not host:
+            return                      # not in its window yet: asked again at the next start
+        self.keyboard_tried = True
+        for what, find, names in (
+                ("SwiftUI's keyboard animation", lambda: self._hosting_class(host), KEYBOARD_ANSWERS),
+                ("WebKit's keyboard inset", lambda: rt.cls("WKScrollView"), (KEYBOARD_INSET,))):
+            try:
+                self.keyboard += self._silence(find(), names, noop)
+                log("bridge: %s off" % what)
+            except Exception as e:
+                log("bridge: %s stays (%s)" % (what, e))
+
+    def _hosting_class(self, host):
+        cls = self.rt.class_of(host)
+        if "UIHostingView" not in self.rt.class_name(cls):
+            raise Missing("the root view is %s" % self.rt.class_name(cls))
+        return cls
+
+    def _silence(self, cls, names, noop):
+        """`cls`'s methods `names` answer with `noop`, for `cls` and its
+        subclasses alone (one it only inherits gets its own); [(Method, the
+        implementation to put back)]. All or none."""
+        rt = self.rt
+        parent = rt.superclass(cls)
+        methods = [(rt.method(cls, name), name) for name in names]
+        if not all(m for m, _ in methods):
+            raise Missing("iOS has no %s" % " or ".join(n for m, n in methods if not m))
+        done = []
+        try:
+            for method, name in methods:
+                first = rt.imp(method)
+                if parent is not None and rt.method(parent, name) == method:
+                    if not rt.add_method(cls, name, noop, rt.type_encoding(method)):
+                        raise Missing("no method added for %s" % name)
+                    method = rt.method(cls, name)
+                else:
+                    rt.set_imp(method, noop)
+                done.append((method, first))
+        except Exception:
+            for method, first in done:
+                with contextlib.suppress(Exception):
+                    rt.set_imp(method, first)
+            raise
+        return done
 
     def _hide_bar(self, view):
         """Hides the "a-Shell navigator" bar over `view` (S6); left as it is
@@ -521,6 +623,12 @@ class Bridge:
 
     def _undo(self):
         errors = []
+        keyboard, self.keyboard, self.keyboard_tried = self.keyboard, [], False
+        for method, first in keyboard:
+            try:
+                self.rt.set_imp(method, first)
+            except Exception as e:
+                errors.append(str(e))
         views, self.views = self.views, []
         for view in views:
             for step in (self._show_bar, lambda v: self._edge(v, True), self._release):

@@ -129,12 +129,13 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   they come near; one that failed is not asked again for two minutes; a host that answered 429 waits.
 - **Every press is felt** (`.press`, a sink and a bounce; switches spring; alerts pop over a dim). Reduce Motion
   makes it instant.
-- **The keyboard** (1.5.1; the screen jumped, a code was typed blind): a-Shell moves its web view at each keyboard
-  notification while WebKit pans the page to the field. The document never pans (`fitViewport`); the layers fit
-  the visible area (`--vvt`, `--kb`, `--vvh`); the focused field is scrolled into its page; a question with a
-  field sits at the top (`.ov.up`); the code's other ways wait behind "Didn't get a verification code?". a-Shell
-  never lays its web view out after a turn (an iPhone's page stayed half off the screen): the bridge posts its
-  own "showWebView" then (`relayout`, untested on device).
+- **The keyboard** (1.5.1; the screen jumped, a code was typed blind): a-Shell sizes its web view at each keyboard
+  note. The document never pans (`fitViewport`; the viewport says `interactive-widget=overlays-content`); the
+  layers fit the visible area (`--vvt`, `--kb`, `--vvh`); the focused field is scrolled into its page; a question
+  with a field sits at the top (`.ov.up`); the code's other ways wait behind "Didn't get a verification code?".
+  SwiftUI's keyboard animation and WebKit's keyboard inset (any iOS 27) are off while BariStore runs, iPhone only (`_keyboard_off`).
+  A turn is told from iOS's orientation, not the size (a-Shell leaves the web view at the old height): the bridge
+  posts a keyboard WillHide note without userInfo, a-Shell's usual layout (`relayout`). Untested on device.
 - **Options**: no two rows the same colour (M18); Sources yellow, above Pairing; Loopback VPN under Install
   options. Featured's top: Search, News, Add IPA (no Sources button: S12, Sources is in Options).
 - **Each page is a layer** (`.pg`) that scrolls in its own box, so the page under the one shown is drawn and a

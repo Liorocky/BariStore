@@ -85,11 +85,46 @@ class Hosting(Obj):
         return None
 
 
+class Win(Obj):
+    """A web view's window: truthy to the predicate, and what `window` answers."""
+
+    def __init__(self, host):
+        super().__init__(host=host)
+
+    def __call__(self):
+        return self
+
+    def rootViewController(self):
+        return Obj(view=lambda: self.host)
+
+
+class HostClass(Obj):
+    """An Objective-C class: its own instance methods (name -> Method) and its superclass."""
+
+    def __init__(self, name, parent=None, **methods):
+        super().__init__(name=name, parent=parent, methods={k: Obj(imp=v) for k, v in methods.items()})
+
+    def find(self, name):
+        c = self
+        while c is not None:
+            if name in c.methods:
+                return c.methods[name]
+            c = c.parent
+
+
+def hosting(**methods):
+    """A hosting view whose class (its name has UIHostingView) has `methods` of its own, over a parent with both."""
+    parent = HostClass("Parent", show_="first-show", hide_="first-hide")
+    host = Obj()
+    host.cls = HostClass("SwiftUI._UIHostingView<A>", parent, **methods)
+    return host, parent
+
+
 class WebView(Obj):
     kinds = ("WKWebView",)
 
     def __init__(self, url, nav=None):
-        super().__init__(url=url, swipes=True, window=True, reloads=0, up=Hosting(nav) if nav else None,
+        super().__init__(url=url, swipes=True, window=Win(None), reloads=0, up=Hosting(nav) if nav else None,
                          history=History(["http://localhost/wasm.html", url]))
 
     def setAllowsBackForwardNavigationGestures_(self, on):
@@ -157,6 +192,8 @@ class FakeRuntime:
             "UIDevice": Obj(currentDevice=lambda: Obj(model=lambda: Text(self.model))),
         }
         self.model = "iPhone"
+        self.classes["NSObject"] = HostClass("NSObject", self_=NOOP)
+        self.classes["WKScrollView"] = HostClass("WKScrollView", HostClass("UIScrollView", inset_="first-inset"))
 
     def cls(self, name):
         if name not in self.classes:
@@ -195,9 +232,24 @@ class FakeRuntime:
         return answer if ret is not None else None
 
     def class_of(self, obj):
-        return "SceneDelegate"
+        return getattr(obj, "cls", "SceneDelegate")
+
+    def class_name(self, cls):
+        return cls.name
+
+    def superclass(self, cls):
+        return cls.parent
+
+    def type_encoding(self, method):
+        return b"v24@0:8@16"
+
+    def add_method(self, cls, name, address, types):
+        cls.methods[SELECTORS[name]] = Obj(imp=address)
+        return True
 
     def method(self, cls, name):
+        if isinstance(cls, HostClass):
+            return cls.find(SELECTORS[name])
         return self.method_ if self.has_method and name == "scene:openURLContexts:" else None
 
     def imp(self, method):
@@ -220,6 +272,9 @@ class FakeRuntime:
 
 
 ORIGINAL = 1
+NOOP = 99
+SELECTORS = {"keyboardWillShowWithNotification:": "show_", "keyboardWillHideWithNotification:": "hide_", "self": "self_",
+             bridge.KEYBOARD_INSET: "inset_"}
 
 
 def context(url):
@@ -263,12 +318,12 @@ class BridgeTest(unittest.TestCase):
         self.b.stop()                                   # twice: nothing more
         self.assertEqual(self.rt.center.posted, ["hideWebView"])
 
-    def test_relayout_posts_a_shells_own_show(self):
+    def test_relayout_posts_a_keyboard_closing_without_userinfo(self):
         self.assertFalse(self.b.relayout())             # not on yet
         self.assertTrue(self.b.start(URL))
         self.assertTrue(self.b.relayout())
-        self.assertEqual(self.rt.center.posted, ["showWebView"])
-        self.assertIs(self.rt.center.objects[0], self.wv)
+        self.assertEqual(self.rt.center.posted, ["UIKeyboardWillHideNotification"])
+        self.assertIsNone(self.rt.center.objects[0])
 
     def test_relayout_not_on_an_ipad_nor_off_a_device(self):
         self.assertTrue(self.b.start(URL))
@@ -285,6 +340,57 @@ class BridgeTest(unittest.TestCase):
         self.rt.stuck = True
         self.assertFalse(self.b.relayout())
         self.assertEqual(self.rt.center.posted, [])
+
+    def test_swiftuis_keyboard_answers_made_nothing_while_it_runs(self):
+        host, parent = hosting(show_="own-show")        # one of its own, one inherited
+        self.wv.window = Win(host)
+        self.assertTrue(self.b.start(URL))
+        own, inherited = host.cls.methods["show_"], host.cls.methods["hide_"]
+        self.assertEqual([own.imp, inherited.imp], [NOOP, NOOP])
+        self.assertEqual(parent.methods["hide_"].imp, "first-hide")     # the parent's is left
+        scroll = self.rt.classes["WKScrollView"]
+        self.assertEqual(scroll.methods["inset_"].imp, NOOP)                # WebKit's scroll views take no inset
+        self.assertEqual(scroll.parent.methods["inset_"].imp, "first-inset")
+        self.assertTrue(self.b.start(URL))              # once
+        self.b.stop()
+        self.assertEqual([own.imp, inherited.imp, scroll.methods["inset_"].imp], ["own-show", "first-hide", "first-inset"])
+
+    def test_keyboard_answers_once_the_web_view_is_in_its_window(self):
+        host, _ = hosting(show_="own-show")
+        self.wv.window = Win(None)                      # no root view yet
+        self.assertTrue(self.b.start(URL))
+        self.assertEqual(self.b.keyboard, [])
+        self.wv.window = Win(host)
+        self.assertTrue(self.b.start(URL))              # asked again
+        self.assertEqual(host.cls.methods["show_"].imp, NOOP)
+        self.b.stop()
+
+    def test_swiftuis_keyboard_answers_left_where_they_are_not_as_read(self):
+        for host in (Obj(cls=HostClass("Other", None, show_=1, hide_=2)),
+                     Obj(cls=HostClass("SwiftUI._UIHostingView<A>", None, show_=1)),
+                     None):
+            self.b = Bridge(self.rt)
+            self.wv.window = Win(host)
+            self.assertTrue(self.b.start(URL))
+            self.assertTrue(self.b.state()["on"])
+            if host is not None:
+                self.assertNotIn(NOOP, [m.imp for m in host.cls.methods.values()])
+            self.b.stop()
+        host, _ = hosting(show_="own-show")
+        self.rt.set_imp = lambda method, address: (_ for _ in ()).throw(Missing("no")) if address == NOOP else None
+        self.b = Bridge(self.rt)
+        self.wv.window = Win(host)
+        self.assertTrue(self.b.start(URL))              # a failure there never gives the bridge up
+        self.assertEqual(host.cls.methods["show_"].imp, "own-show")
+        self.assertEqual(self.b.keyboard, [])
+
+    def test_swiftuis_keyboard_answers_left_on_an_ipad(self):
+        host, _ = hosting(show_="own-show")
+        self.wv.window = Win(host)
+        self.rt.model = "iPad"
+        self.assertTrue(self.b.start(URL))
+        self.assertEqual(host.cls.methods["show_"].imp, "own-show")
+        self.assertNotIn("hide_", host.cls.methods)
 
     def test_not_shown_yet_asked_again(self):
         self.wv.url = ""

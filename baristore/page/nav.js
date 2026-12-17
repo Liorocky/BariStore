@@ -813,7 +813,8 @@ document.addEventListener("focusout", () => setTimeout(checkTyping, 0));
 
 // The page never pans and fits the space above the keyboard. WebKit pans the page up to show a focused field and
 // snaps it back after, the whole screen jumping with the keyboard: the document is put back at once, and the
-// layers are sized to the visible area (`--vvt`, `--kb`; `--vvh` for an alert's height) as the keyboard comes.
+// layers are sized to the visible area (`--vvt`, `--kb`; `--vvh` for an alert's height) as the keyboard comes. The
+// viewport's `interactive-widget=overlays-content` stops WebKit's own inset; a-Shell shrinks the web view itself.
 const vv = window.visualViewport;
 const viewVars = { "--vvt": null, "--kb": null, "--vvh": null };
 function fitViewport() {
@@ -843,15 +844,19 @@ vv?.addEventListener("resize", () => { fitViewport(); checkTyping(); if (documen
 document.addEventListener("focusin", (e) => { if (typable(e.target)) showField(); });
 fitViewport();
 
-/** a-Shell lays its web view out again after a turn of the device, which it does not for itself (the page stayed
- *  at the other way's height, half off the screen). While typing, the keyboard's own notifications lay it out:
- *  the turn is only noted. One request for each turn. */
-let landscape = innerWidth > innerHeight, layoutTimer = 0;
+/** The way the device is turned, from iOS (not the page's size: after a turn back a-Shell leaves the web view at
+ *  the other way's height, so the size says nothing). a-Shell never lays its web view out after a turn: the bridge
+ *  does (`bridge_layout`), 600 ms after the last change. While typing the turn is only noted: the keyboard's own
+ *  notifications lay it out, and the closing keyboard's again. */
+const turnedLandscape = () => screen.orientation?.type ? screen.orientation.type.startsWith("landscape") : Math.abs(window.orientation) === 90;
+let landscape = turnedLandscape(), layoutTimer = 0;
 function checkTurned() {
-  const l = innerWidth > innerHeight;
+  const l = turnedLandscape();
   if (l === landscape) return;
   landscape = l;
-  if (!S?.bridge?.on || document.body.classList.contains("typing")) return;
   clearTimeout(layoutTimer);
-  layoutTimer = setTimeout(() => act("bridge_layout"), 100);
+  if (!S?.bridge?.on || document.body.classList.contains("typing")) return;
+  layoutTimer = setTimeout(() => { if (!document.body.classList.contains("typing")) act("bridge_layout"); }, 600);
 }
+screen.orientation?.addEventListener("change", checkTurned);
+addEventListener("orientationchange", checkTurned);
