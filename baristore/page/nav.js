@@ -729,6 +729,7 @@ addEventListener("resize", () => {
   const el = topLayer();
   fitText(el); fitBar(el);
   checkTyping();
+  checkTurned();
   bridgeAgain();
 });
 document.fonts?.ready.then(() => { placeLens(); if (S && booted) fitText(topLayer()); });
@@ -809,4 +810,48 @@ function checkTyping() {
 }
 document.addEventListener("focusin", checkTyping);
 document.addEventListener("focusout", () => setTimeout(checkTyping, 0));
-visualViewport?.addEventListener("resize", checkTyping);
+
+// The page never pans and fits the space above the keyboard. WebKit pans the page up to show a focused field and
+// snaps it back after, the whole screen jumping with the keyboard: the document is put back at once, and the
+// layers are sized to the visible area (`--vvt`, `--kb`; `--vvh` for an alert's height) as the keyboard comes.
+const vv = window.visualViewport;
+const viewVars = { "--vvt": null, "--kb": null, "--vvh": null };
+function fitViewport() {
+  if (!vv) return;
+  if (scrollX || scrollY || vv.offsetTop) scrollTo(0, 0);
+  const top = Math.round(vv.offsetTop);
+  const now = { "--vvt": top, "--kb": Math.max(0, Math.round(innerHeight - vv.offsetTop - vv.height)), "--vvh": Math.round(vv.height) };
+  for (const k in now) {
+    if (viewVars[k] === now[k]) continue;
+    viewVars[k] = now[k];
+    document.documentElement.style.setProperty(k, now[k] + "px");
+  }
+}
+/** The field that has the focus kept in sight above the keyboard (the page's fields keep a margin from the bar). */
+let fieldTimer = 0;
+function showField() {
+  cancelAnimationFrame(fieldTimer);
+  fieldTimer = requestAnimationFrame(() => { fieldTimer = requestAnimationFrame(() => {
+    const a = document.activeElement;
+    if (typable(a) && a.isConnected && !a.readOnly) a.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }); });
+}
+addEventListener("scroll", fitViewport);
+addEventListener("resize", fitViewport);
+vv?.addEventListener("scroll", fitViewport);
+vv?.addEventListener("resize", () => { fitViewport(); checkTyping(); if (document.body.classList.contains("typing")) showField(); });
+document.addEventListener("focusin", (e) => { if (typable(e.target)) showField(); });
+fitViewport();
+
+/** a-Shell lays its web view out again after a turn of the device, which it does not for itself (the page stayed
+ *  at the other way's height, half off the screen). While typing, the keyboard's own notifications lay it out:
+ *  the turn is only noted. One request for each turn. */
+let landscape = innerWidth > innerHeight, layoutTimer = 0;
+function checkTurned() {
+  const l = innerWidth > innerHeight;
+  if (l === landscape) return;
+  landscape = l;
+  if (!S?.bridge?.on || document.body.classList.contains("typing")) return;
+  clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => act("bridge_layout"), 100);
+}

@@ -132,10 +132,11 @@ class App(Obj):
 
 class Center(Obj):
     def __init__(self):
-        super().__init__(posted=[])
+        super().__init__(posted=[], objects=[])
 
     def postNotificationName_object_(self, name, obj):
         self.posted.append(name.value)
+        self.objects.append(obj)
 
 
 class FakeRuntime:
@@ -261,6 +262,29 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.b.state()["on"], False)
         self.b.stop()                                   # twice: nothing more
         self.assertEqual(self.rt.center.posted, ["hideWebView"])
+
+    def test_relayout_posts_a_shells_own_show(self):
+        self.assertFalse(self.b.relayout())             # not on yet
+        self.assertTrue(self.b.start(URL))
+        self.assertTrue(self.b.relayout())
+        self.assertEqual(self.rt.center.posted, ["showWebView"])
+        self.assertIs(self.rt.center.objects[0], self.wv)
+
+    def test_relayout_not_on_an_ipad_nor_off_a_device(self):
+        self.assertTrue(self.b.start(URL))
+        self.rt.model = "iPad"
+        self.assertFalse(self.b.relayout())
+        self.b.stop()
+        self.rt.model = "iPhone"
+        self.assertFalse(self.b.relayout())             # off
+        self.assertFalse(Bridge(None).relayout())
+        self.assertEqual(self.rt.center.posted, [])
+
+    def test_relayout_with_a_main_thread_that_does_not_answer(self):
+        self.assertTrue(self.b.start(URL))
+        self.rt.stuck = True
+        self.assertFalse(self.b.relayout())
+        self.assertEqual(self.rt.center.posted, [])
 
     def test_not_shown_yet_asked_again(self):
         self.wv.url = ""

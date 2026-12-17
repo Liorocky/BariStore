@@ -130,7 +130,7 @@ section { padding: 72px 0 0; }
 .facts p { color: var(--muted); font-size: 15px; }
 
 /* What's new: cards, each with its screen rising from the bottom */
-.news { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; }
+.news { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 28px; }
 .new { display: flex; flex-direction: column; }
 .new .top { display: flex; gap: 12px; align-items: flex-start; padding: 20px 20px 0; }
 .new .top p { color: var(--muted); font-size: 15px; margin-top: 4px; }
@@ -256,6 +256,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
 .new { background:var(--soft); }
 .new:nth-child(2) { background:color-mix(in srgb,#f49050 21%,var(--bg)); }
 .new:nth-child(3) { background:color-mix(in srgb,#55bb88 18%,var(--bg)); }
+.new:nth-child(4) { background:color-mix(in srgb,#0a84ff 14%,var(--bg)); }
 .lang:focus-within, :focus-visible { outline:3px solid #e87525; outline-offset:3px; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -347,11 +348,11 @@ section > :not(.head) { grid-column:2; min-width:0; }
     <div class="phone-col">
       <div class="phone" id="phone">
         <div class="screen">
-          <img draggable="false" src="screens/featured.jpg" alt="Featured: apps and sources to install" data-ta="alt">
-          <img draggable="false" class="on" src="screens/app.jpg" alt="An app: its versions and options" data-ta="alt">
-          <img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt">
-          <img draggable="false" src="screens/my-apps.jpg" alt="My Apps: installed apps and the days they have left" loading="lazy" data-ta="alt">
-          <img draggable="false" src="screens/news.jpg" alt="News: what your sources post" loading="lazy" data-ta="alt">
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/featured.jpg"><img draggable="false" src="screens/featured.jpg" alt="Featured: apps and sources to install" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/app.jpg"><img draggable="false" class="on" src="screens/app.jpg" alt="An app: its versions and options" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/lc-apps.jpg"><img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/my-apps.jpg"><img draggable="false" src="screens/my-apps.jpg" alt="My Apps: installed apps and the days they have left" loading="lazy" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/news.jpg"><img draggable="false" src="screens/news.jpg" alt="News: what your sources post" loading="lazy" data-ta="alt"></picture>
         </div>
       </div>
       <div class="seg" role="tablist" aria-label="Screens" data-ta="aria-label">
@@ -413,21 +414,25 @@ section > :not(.head) { grid-column:2; min-width:0; }
 
   <section id="new">
     <div class="head">
-      <h2><span data-t>What's new</span><span class="badge">1.4</span></h2>
+      <h2><span data-t>What's new</span><span class="badge">1.5</span></h2>
       <p data-t>Drawn anew, as iOS draws its apps.</p>
     </div>
     <div class="news">
       <div class="card new">
+        <div class="top"><span class="sq" style="background:#34C759"><svg viewBox="0 0 24 24"><path d="M5 19v-3M10 19v-6M15 19v-9M20 19V6"/></svg></span><div><h3 data-t>Works on mobile data</h3><p data-t>No Wi-Fi? Apple and downloads go on mobile data, and the device's step asks for Airplane Mode.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/cellular.jpg"><img draggable="false" src="screens/cellular.jpg" alt="No Wi-Fi: BariStore asks to continue on mobile data" loading="lazy" data-ta="alt"></picture></div></div>
+      </div>
+      <div class="card new">
         <div class="top"><span class="sq" style="background:#0A84FF"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M12 8v6M9 11l3 3 3-3"/></svg></span><div><h3 data-t>In LiveContainer</h3><p data-t>Its apps and their updates. One tap, or a Shortcut, opens one with JIT.</p></div></div>
-        <div class="peek"><div><img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt"></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/lc-apps.jpg"><img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
       <div class="card new">
         <div class="top"><span class="sq" style="background:#FF3B30"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg></span><div><h3 data-t>JIT scripts</h3><p data-t>Each app gets the script it needs. Import your own .js, as in StikDebug.</p></div></div>
-        <div class="peek"><div><img draggable="false" src="screens/scripts.jpg" alt="Options › JIT scripts" loading="lazy" data-ta="alt"></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/scripts.jpg"><img draggable="false" src="screens/scripts.jpg" alt="Options › JIT scripts" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
       <div class="card new">
         <div class="top"><span class="sq" style="background:#15337F"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg></span><div><h3 data-t>Apple ID or certificate</h3><p data-t>Install asks which to sign with: your Apple ID or a certificate.</p></div></div>
-        <div class="peek"><div><img draggable="false" src="screens/signer.jpg" alt="Install asks which to sign with" loading="lazy" data-ta="alt"></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/signer.jpg"><img draggable="false" src="screens/signer.jpg" alt="Install asks which to sign with" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
     </div>
   </section>

@@ -207,16 +207,30 @@ function alertHtml(a) {
       ${a.picks ? "" : `<button class="main ${a.danger ? "bad" : ""}" onclick="confirmed()">${esc(tr(a.ok))}</button>`}
       ${a.other ? `<button onclick="confirmed(true)">${esc(a.other.label)}</button>` : ""}${col ? cancel : ""}</div></div>`;
 }
+/** The question whose other ways to get the code are shown in place of the code's boxes (a new question opens on its boxes). */
+let waysOf = null;
+function showWays(id) {
+  document.activeElement?.blur();        // a redraw leaves a field with the keyboard alone
+  waysOf = id;
+  renderOverlay();
+}
+function hideWays() {
+  waysOf = null;
+  renderOverlay();
+  setTimeout(() => $("#answer")?.focus(), 60);
+}
 /** BariStore's question: a code (two-factor), a password, a line of text, or a choice. */
 function questionHtml(q) {
-  const code = q.kind === "code";
+  const code = q.kind === "code", ways = code && waysOf === q.id && !!q.options?.length;
+  const way = (o) => { const [v, l] = o.split("\t"); return `<button data-v="${esc(v)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(l || v))}</button>`; };
   const buttons = q.kind === "choice"
     ? q.options.map((o) => `<button class="${o === "Cancel" || o === "Try again" ? "" : "main"}" data-v="${esc(o)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(o))}</button>`).join("")
+    : ways ? `${q.options.map(way).join("")}<button class="main" onclick="hideWays()">${t("Back")}</button>`
     : `<button class="main" onclick="answer(${q.id}, $('#answer').value)">${t("Continue")}</button>
-       ${code ? (q.options || []).map((o) => { const [v, l] = o.split("\t"); return `<button data-v="${esc(v)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(l || v))}</button>`; }).join("") : ""}
+       ${code && q.options?.length ? `<button onclick="showWays(${q.id})">${t("Didn't get a verification code?")}</button>` : ""}
        <button onclick="answer(${q.id}, null)">${t("Cancel")}</button>`;
   return `<div class="alert wide"><div class="tx"><h3 dir="auto">${esc(tr(q.title))}</h3><p>${esc(tr(q.message))}</p>
-    ${q.kind === "choice" ? "" : code ? otpHtml(q) : q.kind === "password"
+    ${q.kind === "choice" || ways ? "" : code ? otpHtml(q) : q.kind === "password"
       ? `<input class="field" id="answer" type="password" autocomplete="current-password" maxlength="200" aria-label="${t("Password")}">`
       : `<input class="field" id="answer" maxlength="200">`}
 </div>
@@ -344,7 +358,7 @@ function closeViewer() {
 /** What shows over the page, and how it goes: in with a pop, out with a fade (`.out`), at once from one to another. */
 function overlayParts() {
   const q = S?.question, task = S?.task;
-  if (q) return { key: "q" + q.id, cls: "ov", html: questionHtml(q) };
+  if (q) return { key: "q" + q.id, cls: "ov", up: q.kind !== "choice", html: questionHtml(q) };
   if (task && !task.done && (task.action === "pair" || S.pairing_waiting)) return { key: "pair", cls: "ov", html: pairingHtml(task) };
   if (task) return { key: "t" + (task.done ? "done" : ""), cls: "ov", html: hudHtml(task) };
   if (adding) return { key: "add:" + adding.kind, cls: "ov", html: addingHtml(adding) };
@@ -372,6 +386,8 @@ function renderOverlay() {
   const fresh = !el;
   if (fresh) { el = document.createElement("div"); el.dataset.key = p.key; box.appendChild(el); }
   el.className = p.cls;
+  // A question with a field is at the top, so the keyboard coming does not move it.
+  el.classList.toggle("up", !!p.up);
   if (drawn.get(el) !== p.html) morph(el, p.html);
   if (fresh && p.key.startsWith("q")) setTimeout(() => $("#answer")?.focus(), 60);
   if (fresh && p.cls === "ov") el.addEventListener("click", (e) => { if (e.target === el && alertBox && !alertBox.only && p.key.startsWith("a:")) closeAlert(); });

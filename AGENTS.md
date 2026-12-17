@@ -121,7 +121,7 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   slide in (nothing drawn again while one slides: alpha.2's app pages from Featured stuttered), alerts in
   the middle, the task as a square with the app's icon in a ring (its title says how it ended, `app.ENDS`).
   BariStore's navy (#15337F), round cards with a hairline and **no blur and no blurred shadow anywhere** (WebKit
-  paints them again at every frame: 1.3.6's stutter). Dark mode as the system's, a black option (OLED). Glyphs
+  paints them again at every frame: 1.3.6's stutter). Dark mode as the system's, a black option (OLED), on by default (1.5.1). Glyphs
   centred in their 24-unit box. While a field has the keyboard the tab bar is hidden (`typing`, told from the
   focused field at every change and redraw, E1).
 - **Changed only where it differs** (`morph`): a redraw keeps nodes, pictures, scroll, focus and typed text, and a
@@ -129,6 +129,12 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   they come near; one that failed is not asked again for two minutes; a host that answered 429 waits.
 - **Every press is felt** (`.press`, a sink and a bounce; switches spring; alerts pop over a dim). Reduce Motion
   makes it instant.
+- **The keyboard** (1.5.1; the screen jumped, a code was typed blind): a-Shell moves its web view at each keyboard
+  notification while WebKit pans the page to the field. The document never pans (`fitViewport`); the layers fit
+  the visible area (`--vvt`, `--kb`, `--vvh`); the focused field is scrolled into its page; a question with a
+  field sits at the top (`.ov.up`); the code's other ways wait behind "Didn't get a verification code?". a-Shell
+  never lays its web view out after a turn (an iPhone's page stayed half off the screen): the bridge posts its
+  own "showWebView" then (`relayout`, untested on device).
 - **Options**: no two rows the same colour (M18); Sources yellow, above Pairing; Loopback VPN under Install
   options. Featured's top: Search, News, Add IPA (no Sources button: S12, Sources is in Options).
 - **Each page is a layer** (`.pg`) that scrolls in its own box, so the page under the one shown is drawn and a
@@ -328,14 +334,8 @@ decided, beside what is above:
 - The bridge with the page going on without it as its fallback (S1); the navigator bar hidden if nothing breaks
   (S6); no fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are
   blocked).
-- 1.5.0-alpha.2 (same day), after the owner's first device test (where the bridge never started): WebKit's own
-  edge swipe brings the exit screen at a tab's home, the exit screen's red Quit and green Go back edges, the edge
-  the page's on a page, stricter swipes, Web Animations, the disk image off Wi-Fi in two steps of Airplane Mode.
-- 1.5.0-alpha.3 (2026-12-16), after the owner's device test of alpha.2: the off-Wi-Fi flow above, the exit
-  screen's half-circles and right edge, a new run at Featured, links read more surely, Quit by a-Shell's swipe
-  ends the command, app pages smooth, BariStore's logo on Options, issue 63's App ID label.
-- 1.5.0-alpha.4 (same day; alpha.3's device log: OSLogStore never read its own line back, 4 s a look): links
-  from a-Shell's own handler, WebKit's swipes off for good (no flash of the exit screen, no late one), a quieter log.
+- alpha.2 to alpha.4 came from the owner's device tests (their commits say what each changed): the bridge's
+  runtime opened, never looked for on disk; WebKit's swipes off for good; links from a-Shell's own handler.
 - `hideWebView` takes every window back to its terminal; accepted until a way that closes BariStore's window
   alone is found (S20, M19).
 - The page is plain files with no build step (S18, M12).

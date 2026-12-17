@@ -583,6 +583,7 @@
  "Call {0}": "Звонок на {0}",
  "Send it to my Apple devices": "Отправить на мои устройства Apple",
  "Send the code again": "Отправить код еще раз",
+ "Didn't get a verification code?": "Не получили код проверки?",
  "Apple did not send it that way ({0}): choose another.": "Apple не отправила код этим способом ({0}): выберите другой.",
  "That code was wrong. Try again.": "Код неверный. Повторите попытку.",
  "The code has 6 digits.": "В коде 6 цифр.",

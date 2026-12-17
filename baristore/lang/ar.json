@@ -584,6 +584,7 @@
  "Call {0}": "الاتصال بالرقم {0}",
  "Send it to my Apple devices": "إرساله إلى أجهزة Apple الخاصة بي",
  "Send the code again": "إرسال الرمز مرة أخرى",
+ "Didn't get a verification code?": "ألم تتلقَّ رمز التحقق؟",
  "Apple did not send it that way ({0}): choose another.": "لم ترسله Apple بهذه الطريقة ({0}): اختر طريقة أخرى.",
  "That code was wrong. Try again.": "كان هذا الرمز خاطئًا. أعد المحاولة.",
  "The code has 6 digits.": "يتكون الرمز من 6 أرقام.",

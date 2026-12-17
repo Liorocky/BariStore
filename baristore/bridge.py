@@ -18,7 +18,9 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
   it again when its size changes, a few times at most.
 * "hideWebView", a-Shell's own notification (ContentView.swift:1523-1528),
   takes every window back to its terminal (M19, S20); "showWebView" with a
-  web view shows that window's.
+  web view is a-Shell's own too: it lays that window's web view out for the
+  window's size again (ContentView.swift:1518-1522), which a-Shell does not
+  do for a rotation (`relayout`).
 * On an iPhone a-Shell runs an ashell:// link's command after the command
   running in that window (SceneDelegate.swift:5671-5697, scene:
   openURLContexts:): BariStore's own, so the link waits for BariStore to
@@ -351,6 +353,25 @@ class Bridge:
             except Exception as e:
                 log("bridge: the navigator bar stays (%s)" % e)
             return self.state()["bar"]
+
+    def relayout(self):
+        """a-Shell lays each web view out again for its window's size (its own
+        "showWebView"): it never does after a rotation, and the page stayed
+        at the other way's height. Not on an iPad (its layout follows the
+        window); whether it was asked."""
+        if self.rt is None or not self.on or self.ipad():
+            return False
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    center = self.rt.send(self.rt.cls("NSNotificationCenter"), "defaultCenter")
+                    for view in self.views:
+                        self.rt.on_main(center, "postNotificationName:object:",
+                                        [(_id, self.rt.string("showWebView")), (_id, view.web_view)])
+                return True
+            except Exception as e:
+                log("bridge: could not lay the page out again (%s)" % e)
+                return False
 
     def _hide_bar(self, view):
         """Hides the "a-Shell navigator" bar over `view` (S6); left as it is

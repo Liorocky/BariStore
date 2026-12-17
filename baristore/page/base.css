@@ -51,7 +51,8 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 /* ---------------------------------------------------------------- pages, each a layer (nav.js) */
 /* The store (#app) over the exit screen (#exit), and that over what a quit leaves (#closing). Each page is a layer
    that scrolls in its own box; what moves is a layer, by its transform. */
-#app, #exit, #closing { position: fixed; inset: 0; background: var(--bg); }
+/* They fit the space above the keyboard (nav.js `fitViewport`): the document itself never pans. */
+#app, #exit, #closing { position: fixed; inset: 0; top: var(--vvt, 0px); bottom: var(--kb, 0px); background: var(--bg); }
 #app { z-index: 2; }
 #exit { z-index: 1; }
 #closing { z-index: 0; }
@@ -318,3 +319,6 @@ body.sliding .loading::after { display: none; }
 [dir="rtl"] .ring.sq > svg { transform: scaleX(-1); }
 .ring .trk { stroke: var(--track); fill: none; }
 .ring .vl { fill: none; stroke-linecap: round; }
+
+/* A field in a page is not left under the bar drawn over the page, nor flush on the keyboard. */
+.pg input, .pg textarea { scroll-margin: calc(60px + env(safe-area-inset-top)) 0 20px; }

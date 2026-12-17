@@ -546,7 +546,7 @@ def _options(r):
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
 # "task: start" line says it.
 QUIET = frozenset((
-    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
+    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "bridge_layout", "window_shows", "app_ids",
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
@@ -840,6 +840,9 @@ def action(app, r, web):
         if name == "bridge_bar":
             # The page's size changed: SwiftUI may have shown the navigator bar again.
             return ok("hidden" if web.bridge.hide_bar() else "")
+        if name == "bridge_layout":
+            # The device was turned: a-Shell lays its web view out for the window again.
+            return ok("laid out" if web.bridge.relayout() else "")
         if name == "history":
             # The page came anew: a-Shell's history entries before it go (its swipe at the edge of the first, the
             # exit screen's, then goes to the terminal).

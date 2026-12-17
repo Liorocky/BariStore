@@ -557,6 +557,7 @@
  "Call {0}": "Llamar al {0}",
  "Send it to my Apple devices": "Enviarlo a mis dispositivos Apple",
  "Send the code again": "Volver a enviar el código",
+ "Didn't get a verification code?": "¿No has recibido un código de verificación?",
  "Apple did not send it that way ({0}): choose another.": "Apple no lo envió de esa forma ({0}): elige otra.",
  "That code was wrong. Try again.": "Ese código era incorrecto. Vuelve a intentarlo.",
  "The code has 6 digits.": "El código tiene 6 dígitos.",

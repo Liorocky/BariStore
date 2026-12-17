@@ -268,9 +268,14 @@ body.typing #tabs { visibility: hidden; }
 }
 
 /* ---------------------------------------------------------------- what floats over the page */
-.ov { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; }
+.ov { position: fixed; inset: 0; top: var(--vvt, 0px); bottom: var(--kb, 0px); z-index: 40; display: grid; place-items: center; padding: 24px; }
 .ov::before { content: ""; position: absolute; inset: 0; background: var(--dim); animation: fade .25s ease-out both; }
 .ov > * { position: relative; }
+/* A question with a field is at the top, so the keyboard coming does not move it. */
+.ov.up { place-items: start center; padding-top: calc(env(safe-area-inset-top) + 24px); }
+/* Scrolled whole where the keyboard leaves little room (a phone on its side): the field first, the buttons under it. */
+.ov.up .alert { max-height: calc(var(--vvh, 100vh) - env(safe-area-inset-top) - 48px); overflow-y: auto; }
+.ov.up .alert .tx { flex: none; overflow: visible; }
 .ov.out { pointer-events: none; }
 .ov.out::before { animation: fadeout .2s ease-in forwards; }
 .ov.out > * { animation: popout .2s ease-in forwards; }
@@ -279,7 +284,7 @@ body.typing #tabs { visibility: hidden; }
 @keyframes pop { from { opacity: 0; transform: scale(1.1); } }
 @keyframes popout { to { opacity: 0; transform: scale(.94); } }
 /* An alert, iOS's: a title, a message, buttons side by side or one under another. */
-.alert { width: min(300px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border-radius: 22px; background: var(--hud);
+.alert { width: min(300px, 100%); max-height: calc(var(--vvh, 100vh) - 48px); display: flex; flex-direction: column; border-radius: 22px; background: var(--hud);
   overflow: hidden; animation: pop .32s var(--spring) both; }
 .alert.wide { width: min(360px, 100%); }
 /* A link's addresses, whole and broken anywhere: a long one never widens the alert (E8). */
@@ -319,7 +324,7 @@ body.typing #tabs { visibility: hidden; }
 .signer .facts2 span.low { color: var(--bad); }
 .alert .code { font: 700 30px/1.2 ui-monospace, "SF Mono", Menlo, monospace; text-align: center; letter-spacing: .3em; }
 /* The task: a square in the middle, the app's icon in its ring. */
-.hud { width: 232px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 22px 16px 16px;
+.hud { width: 232px; max-height: calc(var(--vvh, 100vh) - 48px); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 22px 16px 16px;
   border-radius: 30px; background: var(--hud); text-align: center; animation: pop .35s var(--spring) both; overflow-y: auto; }
 .hud.wide { width: min(330px, 100%); }
 .hud .ring { width: 96px; height: 96px; margin-bottom: 10px; }
@@ -348,7 +353,7 @@ body.down #ovl, body.down #actbox { visibility: hidden; }
 .hud .acts { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 14px; }
 .hud .acts .btn { min-height: 44px; font-size: 16px; padding: 10px 14px; }
 /* Pairing: Settings drawn, the code, what happens. */
-.pairing { width: min(420px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; border-radius: 30px; background: var(--hud); padding: 20px 18px 16px;
+.pairing { width: min(420px, 100%); max-height: calc(var(--vvh, 100vh) - 32px); overflow-y: auto; border-radius: 30px; background: var(--hud); padding: 20px 18px 16px;
   animation: pop .35s var(--spring) both; }
 .pairing h3 { font-size: 22px; font-weight: 750; margin: 0; letter-spacing: -.02em; }
 .pairing .illu { background: var(--bg); }

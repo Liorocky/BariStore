@@ -518,6 +518,7 @@
  "Call {0}": "{0}に電話",
  "Send it to my Apple devices": "自分のAppleデバイスに送信",
  "Send the code again": "コードを再送信",
+ "Didn't get a verification code?": "確認コードが届きませんか？",
  "Apple did not send it that way ({0}): choose another.": "Appleはその方法では送信しませんでした（{0}）：ほかの方法を選んでください。",
  "That code was wrong. Try again.": "コードが違います。もう一度お試しください。",
  "The code has 6 digits.": "コードは6桁です。",

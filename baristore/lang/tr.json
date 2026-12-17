@@ -557,6 +557,7 @@
  "Call {0}": "{0} numarasını ara",
  "Send it to my Apple devices": "Apple aygıtlarıma gönder",
  "Send the code again": "Kodu yeniden gönder",
+ "Didn't get a verification code?": "Doğrulama kodu almadınız mı?",
  "Apple did not send it that way ({0}): choose another.": "Apple kodu bu yolla göndermedi ({0}): başka birini seçin.",
  "That code was wrong. Try again.": "Bu kod yanlıştı. Yeniden deneyin.",
  "The code has 6 digits.": "Kod 6 hanelidir.",

@@ -118,7 +118,7 @@ def read_text(name, default=""):
 # whether setup is done, the anisette server chosen in Options ("" =
 # automatic), the anisette servers the user added, and the sources whose
 # news is off.
-DEFAULTS = {"theme": "system", "language": "", "oled": False, "increased_memory": False, "remove_extensions": False,
+DEFAULTS = {"theme": "system", "language": "", "oled": True, "increased_memory": False, "remove_extensions": False,
             "install_main_profile": "", "keep_id": True, "setup_done": False, "anisette": "", "anisette_servers": [],
             "jit_scripts": {}, "news_off": []}
 

@@ -144,7 +144,7 @@ class Store(unittest.TestCase):
         # What setup here made before is replaced.
         with open(state.path("anisette-other-00000000.plist"), "wb") as f:
             f.write(b"x")
-        state.save_settings({"oled": True})
+        state.save_settings({"oled": False})
         r = self.post("/api/switch", {"text": seal(payload), "password": "wrong password"})
         self.assertFalse(r["ok"])
         self.assertFalse(os.path.exists(state.path("account.plist")))

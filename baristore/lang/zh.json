@@ -518,6 +518,7 @@
  "Call {0}": "呼叫 {0}",
  "Send it to my Apple devices": "发送到我的 Apple 设备",
  "Send the code again": "重新发送验证码",
+ "Didn't get a verification code?": "没有收到验证码？",
  "Apple did not send it that way ({0}): choose another.": "Apple 未通过这种方式发送（{0}）：请选择其他方式。",
  "That code was wrong. Try again.": "验证码错误。请重试。",
  "The code has 6 digits.": "验证码为 6 位数。",
