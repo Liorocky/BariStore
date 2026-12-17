@@ -195,6 +195,8 @@
  "System": "Sistem",
  "Black background": "Siyah arka plan",
  "Dark mode on pure black, for OLED screens.": "OLED ekranlar için saf siyah üzerinde koyu mod.",
+ "Hide a-Shell's navigator bar": "a-Shell'in gezinme çubuğunu gizle",
+ "Off, a-Shell's bar shows above the page, with its terminal and reload buttons.": "Kapalıyken a-Shell'in çubuğu sayfanın üstünde, terminal ve yenile düğmeleriyle görünür.",
  "Help": "Yardım",
  "Report a problem": "Sorun bildir",
  "Request or suggestion": "İstek veya öneri",

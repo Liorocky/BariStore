@@ -358,7 +358,7 @@ function closeViewer() {
 /** What shows over the page, and how it goes: in with a pop, out with a fade (`.out`), at once from one to another. */
 function overlayParts() {
   const q = S?.question, task = S?.task;
-  if (q) return { key: "q" + q.id, cls: "ov", up: q.kind !== "choice", html: questionHtml(q) };
+  if (q) return { key: "q" + q.id, cls: "ov", html: questionHtml(q) };
   if (task && !task.done && (task.action === "pair" || S.pairing_waiting)) return { key: "pair", cls: "ov", html: pairingHtml(task) };
   if (task) return { key: "t" + (task.done ? "done" : ""), cls: "ov", html: hudHtml(task) };
   if (adding) return { key: "add:" + adding.kind, cls: "ov", html: addingHtml(adding) };
@@ -386,8 +386,6 @@ function renderOverlay() {
   const fresh = !el;
   if (fresh) { el = document.createElement("div"); el.dataset.key = p.key; box.appendChild(el); }
   el.className = p.cls;
-  // A question with a field is at the top, so the keyboard coming does not move it.
-  el.classList.toggle("up", !!p.up);
   if (drawn.get(el) !== p.html) morph(el, p.html);
   if (fresh && p.key.startsWith("q")) setTimeout(() => $("#answer")?.focus(), 60);
   if (fresh && p.cls === "ov") el.addEventListener("click", (e) => { if (e.target === el && alertBox && !alertBox.only && p.key.startsWith("a:")) closeAlert(); });

@@ -225,8 +225,10 @@ def show_again(there):
     loads nothing and adds no history entry: M8), else opened here."""
     from . import bridge
     window = bridge.context()
-    if window and (there.ask("api/action", {"action": "window_shows", "window": window}) or {}).get("message") == "yes" \
-            and ashell.show_browser():
+    shows = (there.ask("api/action", {"action": "window_shows", "window": window}) or {}).get("message") if window else ""
+    if shows == "own":
+        return          # BariStore's own view is over this window: a-Shell's browser would show under it
+    if shows == "yes" and ashell.show_browser():
         return
     show_page(there.url())
 
@@ -551,22 +553,30 @@ def serve(saved, restarted, kept, link=None):
     store = app_mod.App()
     events = queue.Queue()
     store.on_updated = lambda: events.put("updated")
-    bridge = bridge_mod.Bridge.make()
+    bridge = bridge_mod.Bridge.make(own=kept.pop("own", None))
     server = web.Web(store, port, running.key, lambda: events.put("quit"), bridge)
     try:
         server.start()
     except OSError as e:
         say("Cannot serve the page on port %d: %s" % (port, e))
+        bridge.stop()       # an own view an update handed over goes with the terminal
         return 1
+    updating = False
     try:
         bridge.catch_links(store.open_link, lambda: not server.quitting)
         if link is not None:
             store.open_link(link)
-        return serving(store, server, bridge, running, saved, restarted, kept, events)
+        code = serving(store, server, bridge, running, saved, restarted, kept, events)
+        updating = code == UPDATED
+        return code
     finally:
         # a-Shell's link handler, swipes and bar as they were, however BariStore ends (an update starts again into
-        # the next build, whose page asks for the bridge again).
-        bridge.stop()
+        # the next build, whose page asks for the bridge again). BariStore's own view goes with the terminal, but
+        # for an update: it is handed to the next build.
+        bridge.stop(keep=updating)
+        own = bridge.hand_over() if updating else None
+        if own:
+            kept["own"] = own
 
 
 def serving(store, server, bridge, running, saved, restarted, kept, events):
@@ -578,10 +588,16 @@ def serving(store, server, bridge, running, saved, restarted, kept, events):
     if moved and restarted:
         # The page waits at the last build's address: it is sent to this one.
         log("baristore: port %d was taken; the page moves to %d" % (saved.port, running.port))
-    if not restarted or moved:
-        # This window may still show the page of the last run, at this address: brought in front, it loads this
-        # run's by itself (M8). Else opened.
-        if moved or not bridge.window_shows(bridge_mod.context(), running.url()) or not ashell.show_browser():
+    if bridge.own is not None:
+        # An update's last build left its own view: it loads this run's page by itself, unless the port moved.
+        if moved:
+            bridge.load(running.url())
+    elif not restarted or moved:
+        # On an iPhone the page is shown in BariStore's own view (the setting). Else: this window may still show
+        # the page of the last run, at this address: brought in front, it loads this run's by itself (M8). Else opened.
+        own = bridge.hide and bridge.present(running.url(), bridge_mod.context(), state.settings()["theme"])
+        if not own and (moved or not bridge.window_shows(bridge_mod.context(), running.url())
+                        or not ashell.show_browser()):
             show_page(running.url())
     if not restarted:
         say(style(GREEN, "▶") + " " + style(BOLD, "BariStore runs in this window."))

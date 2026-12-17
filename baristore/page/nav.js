@@ -289,8 +289,9 @@ document.addEventListener("touchstart", (e) => {
   const t = e.touches[0], from = sign() > 0 ? t.clientX : innerWidth - t.clientX;
   const edge = from < EDGE || innerWidth - from < EDGE;
   if (edge && !S.bridge?.edges) return;
-  // The exit screen's physical left edge is a-Shell's own pan to the terminal; its right edge is the page's.
-  if (exitOpen && t.clientX < EDGE) return;
+  // The exit screen's physical left edge is a-Shell's own pan to the terminal, except in BariStore's own view; its
+  // right edge is the page's.
+  if (exitOpen && t.clientX < EDGE && !S.bridge?.own) return;
   const el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
   if (!edge && (el?.closest(OWN_SWIPE) || (typable(el) && el === document.activeElement))) return;
   touch = { x0: t.clientX, y0: t.clientY, back: from < EDGE, mode: "", caught: null, samples: [], start: 0, scroller: edge ? null : el?.closest(SCROLLERS) };
@@ -388,7 +389,8 @@ document.addEventListener("click", (e) => { if (swallow) { e.stopPropagation(); 
 /** Behind the store at a tab's home (owner after alpha.1): "Are you sure…?", with no buttons. It comes from a swipe
  *  at the back side's edge (the page's own with the bridge; WebKit's without it) or Options › Quit BariStore. Its
  *  left edge has a red half-circle, Quit, its arrow pointing in; the right one a green one, Go back. A swipe toward
- *  the back side, from the edge (a-Shell's own: the exit screen is the page's first entry) or anywhere, or a tap on
+ *  the back side, from the edge (a-Shell's own: the exit screen is the page's first entry; in BariStore's own view
+ *  the page's) or anywhere, or a tap on
  *  Quit: BariStore quits and a-Shell's terminal comes back. The other way, or Go back: the store. A task that runs is cancelled by it, and
  *  it says so. */
 let exitOpen = false, closed = false;
@@ -729,7 +731,6 @@ addEventListener("resize", () => {
   const el = topLayer();
   fitText(el); fitBar(el);
   checkTyping();
-  checkTurned();
   bridgeAgain();
 });
 document.fonts?.ready.then(() => { placeLens(); if (S && booted) fitText(topLayer()); });
@@ -810,53 +811,6 @@ function checkTyping() {
 }
 document.addEventListener("focusin", checkTyping);
 document.addEventListener("focusout", () => setTimeout(checkTyping, 0));
-
-// The page never pans and fits the space above the keyboard. WebKit pans the page up to show a focused field and
-// snaps it back after, the whole screen jumping with the keyboard: the document is put back at once, and the
-// layers are sized to the visible area (`--vvt`, `--kb`; `--vvh` for an alert's height) as the keyboard comes. The
-// viewport's `interactive-widget=overlays-content` stops WebKit's own inset; a-Shell shrinks the web view itself.
-const vv = window.visualViewport;
-const viewVars = { "--vvt": null, "--kb": null, "--vvh": null };
-function fitViewport() {
-  if (!vv) return;
-  if (scrollX || scrollY || vv.offsetTop) scrollTo(0, 0);
-  const top = Math.round(vv.offsetTop);
-  const now = { "--vvt": top, "--kb": Math.max(0, Math.round(innerHeight - vv.offsetTop - vv.height)), "--vvh": Math.round(vv.height) };
-  for (const k in now) {
-    if (viewVars[k] === now[k]) continue;
-    viewVars[k] = now[k];
-    document.documentElement.style.setProperty(k, now[k] + "px");
-  }
-}
-/** The field that has the focus kept in sight above the keyboard (the page's fields keep a margin from the bar). */
-let fieldTimer = 0;
-function showField() {
-  cancelAnimationFrame(fieldTimer);
-  fieldTimer = requestAnimationFrame(() => { fieldTimer = requestAnimationFrame(() => {
-    const a = document.activeElement;
-    if (typable(a) && a.isConnected && !a.readOnly) a.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }); });
-}
-addEventListener("scroll", fitViewport);
-addEventListener("resize", fitViewport);
-vv?.addEventListener("scroll", fitViewport);
-vv?.addEventListener("resize", () => { fitViewport(); checkTyping(); if (document.body.classList.contains("typing")) showField(); });
-document.addEventListener("focusin", (e) => { if (typable(e.target)) showField(); });
-fitViewport();
-
-/** The way the device is turned, from iOS (not the page's size: after a turn back a-Shell leaves the web view at
- *  the other way's height, so the size says nothing). a-Shell never lays its web view out after a turn: the bridge
- *  does (`bridge_layout`), 600 ms after the last change. While typing the turn is only noted: the keyboard's own
- *  notifications lay it out, and the closing keyboard's again. */
-const turnedLandscape = () => screen.orientation?.type ? screen.orientation.type.startsWith("landscape") : Math.abs(window.orientation) === 90;
-let landscape = turnedLandscape(), layoutTimer = 0;
-function checkTurned() {
-  const l = turnedLandscape();
-  if (l === landscape) return;
-  landscape = l;
-  clearTimeout(layoutTimer);
-  if (!S?.bridge?.on || document.body.classList.contains("typing")) return;
-  layoutTimer = setTimeout(() => { if (!document.body.classList.contains("typing")) act("bridge_layout"); }, 600);
-}
-screen.orientation?.addEventListener("change", checkTurned);
-addEventListener("orientationchange", checkTurned);
+visualViewport?.addEventListener("resize", checkTyping);
+// The web view gets smaller over the keyboard: the field typed in stays in sight (the page's own boxes scroll, not the document).
+addEventListener("resize", () => requestAnimationFrame(() => { if (typable(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" }); }));

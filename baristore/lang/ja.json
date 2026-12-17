@@ -195,6 +195,8 @@
  "System": "システム",
  "Black background": "黒い背景",
  "Dark mode on pure black, for OLED screens.": "OLED画面向けに、ダークモードを真っ黒にします。",
+ "Hide a-Shell's navigator bar": "a-Shell のナビゲーションバーを隠す",
+ "Off, a-Shell's bar shows above the page, with its terminal and reload buttons.": "オフにすると、a-Shell のバーがページの上に表示され、ターミナルと再読み込みのボタンが使えます。",
  "Help": "ヘルプ",
  "Report a problem": "問題を報告",
  "Request or suggestion": "リクエストまたは提案",

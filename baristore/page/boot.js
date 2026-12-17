@@ -86,7 +86,7 @@ function loadCatalog() {
 /** The bridge hides a-Shell's navigator bar again when SwiftUI showed it (the page's size changed with it). */
 let bridgeTimer = 0;
 function bridgeAgain() {
-  if (!S?.bridge?.on) return;
+  if (!S?.bridge?.on || S.bridge.own) return;
   clearTimeout(bridgeTimer);
   bridgeTimer = setTimeout(() => act("bridge_bar"), 250);
 }

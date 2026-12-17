@@ -17,20 +17,8 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
   is hidden, the owner's S6; SwiftUI may show it again, so the page asks for
   it again when its size changes, a few times at most.
 * "hideWebView", a-Shell's own notification (ContentView.swift:1523-1528),
-  takes every window back to its terminal (M19, S20). On an iPhone a-Shell
-  sizes its web view at each keyboard notification (ContentView.swift:
-  1440-1535) and never after a turn: the bridge posts a "UIKeyboardWillHide
-  Notification" with no userInfo then, which it takes as a keyboard closing
-  (the page's usual place, either way up) and WebKit and a-Shell's other
-  observers ignore (`relayout`).
-* SwiftUI animates its own keyboard safe area while the web view shows,
-  a-Shell's frame follows at once: the page started low and slid up as the
-  keyboard closed; and WebKit insets its scroll view for the keyboard, so it
-  pans the page up to a field. On an iPhone, while BariStore runs, SwiftUI's
-  hosting view answers keyboardWillShow/HideWithNotification: and WebKit's
-  scroll views UIScrollView's _adjustForAutomaticKeyboardInfo:animated:
-  lastAdjustment: (WKWebViewIOS.mm, _keyboardChangedWithInfo) with nothing,
-  where iOS has them (`_keyboard_off`, logged).
+  takes every window back to its terminal (M19, S20); "showWebView" with a
+  web view shows that window's.
 * On an iPhone a-Shell runs an ashell:// link's command after the command
   running in that window (SceneDelegate.swift:5671-5697, scene:
   openURLContexts:): BariStore's own, so the link waits for BariStore to
@@ -40,9 +28,27 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
 * iPad windows are scenes: one is brought in front and another closed by
   UIApplication's own requests (S29).
 
+* On an iPhone a-Shell lays its browser's web view out itself: at each
+  keyboard note it sets a height of the screen less the keyboard and moves
+  the view while SwiftUI animates the keyboard (ContentView.swift:1322-1545),
+  and at a turn of the device it computes nothing. The page jumps up as the
+  keyboard comes and stays at the old size after a turn; nothing the page does
+  can mend it, the web view itself moves. So (1.5.1, `present`) the page is
+  shown in a web view of BariStore's own, in a plain view controller presented
+  full screen over a-Shell's root one, its web view pinned to the top and
+  sides and to the top of the view's `keyboardLayoutGuide`: UIKit sizes it
+  above the keyboard and turns it with the device, as in any app, and
+  a-Shell's layout never touches it. a-Shell's browser is not opened (its
+  keyboard code returns at once), and a-Shell gives its terminal no keyboard
+  while something is presented over its root (SceneDelegate.swift:6029-6110).
+  Public UIKit and WebKit API only. It is closed at every end of BariStore
+  with the terminal back, and handed over to the next build at an update
+  (`hand_over`). On an iPad, with the setting off (Appearance › Hide a-Shell's
+  navigator bar) or where a step fails, a-Shell's browser is used as before.
+
 Public calls but one (_clear, looked for first): the Objective-C runtime (objc_getClass, sel_registerName,
 objc_msgSend, class_getInstanceVariable, object_getIvar, class_getInstanceMethod, method_getImplementation,
-method_setImplementation, class_getName, class_getSuperclass, class_addMethod, method_getTypeEncoding), NSInvocation and
+method_setImplementation), NSInvocation and
 performSelectorOnMainThread:withObject:waitUntilDone: (UIKit and WebKit are
 changed on the main thread only, and WebKit read there too, through an
 NSPredicate that answers yes or no) and NSNotificationCenter. Only that one
@@ -56,17 +62,17 @@ nothing. iOS keeps its system libraries in the shared cache, not as files:
 the runtime is opened, never looked for on disk (alpha.1 looked, so it never
 started). Untested on a device until the owner says so."""
 
-import contextlib
 import ctypes
+import itertools
 import queue
 import threading
+import time
 
-from . import ashell, links
+from . import ashell, links, state as state_mod
 from .log import line as log
 
 MAIN_WAIT = 3.0         # seconds a call on the main thread may take; later, the bridge is let go
-KEYBOARD_ANSWERS = ("keyboardWillShowWithNotification:", "keyboardWillHideWithNotification:")    # SwiftUI's hosting view
-KEYBOARD_INSET = "_adjustForAutomaticKeyboardInfo:animated:lastAdjustment:"     # UIScrollView's, which WebKit calls
+SWAP = 0.8              # seconds a-Shell's browser has to show the page before BariStore's own view goes
 NAV_AGAIN = 6           # how many times the navigator bar is hidden again (SwiftUI showing it each time)
 
 _id, _sel, _bool, _long, _ulong = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_long,
@@ -75,6 +81,8 @@ _imp = ctypes.CFUNCTYPE(None, _id, _id, _id, _id)      # scene:openURLContexts: 
 # The callbacks made, for good: a call may be running on the main thread as one is put back. Kept on ctypes, which
 # outlives an update's restart (launcher.py lets BariStore's own modules go).
 _kept = vars(ctypes).setdefault("_baristore_imps", [])
+_turn = ctypes.CFUNCTYPE(None, ctypes.c_void_p)         # dispatch_sync_f's work function (its context)
+STYLES = {"system": 0, "light": 1, "dark": 2}           # UIUserInterfaceStyle of each theme
 
 
 class Missing(Exception):
@@ -102,14 +110,12 @@ class Runtime:
         o.class_getInstanceMethod.restype, o.class_getInstanceMethod.argtypes = _id, [_id, _sel]
         o.method_getImplementation.restype, o.method_getImplementation.argtypes = ctypes.c_void_p, [_id]
         o.method_setImplementation.restype, o.method_setImplementation.argtypes = ctypes.c_void_p, [_id, ctypes.c_void_p]
-        o.class_getName.restype, o.class_getName.argtypes = ctypes.c_char_p, [_id]
-        o.class_getSuperclass.restype, o.class_getSuperclass.argtypes = _id, [_id]
-        o.class_addMethod.restype = _bool
-        o.class_addMethod.argtypes = [_id, _sel, ctypes.c_void_p, ctypes.c_char_p]
-        o.method_getTypeEncoding.restype, o.method_getTypeEncoding.argtypes = ctypes.c_char_p, [_id]
         self.send_at = ctypes.cast(o.objc_msgSend, ctypes.c_void_p).value
         self.protos = {}
         self.stuck = False
+        self.jobs = {}                  # the turns waiting for the main thread, by the context they are sent with
+        self.keys = itertools.count(1)
+        self.dispatch = self.main_queue = self.callback = None
 
     def cls(self, name):
         c = self.objc.objc_getClass(name.encode())
@@ -177,19 +183,6 @@ class Runtime:
     def set_imp(self, method, address):
         self.objc.method_setImplementation(method, address)
 
-    def class_name(self, cls):
-        return (self.objc.class_getName(cls) or b"").decode("utf-8", "replace")
-
-    def superclass(self, cls):
-        return self.objc.class_getSuperclass(cls) or None
-
-    def type_encoding(self, method):
-        return self.objc.method_getTypeEncoding(method)
-
-    def add_method(self, cls, name, address, types):
-        """Whether `cls` got its own method `name` (not one it only inherits)."""
-        return self.objc.class_addMethod(cls, self.sel(name), address, types)
-
     def make_imp(self, function):
         """(the callback, its address) of a Python function as an implementation
         of scene:openURLContexts:. Keep the callback while the address is used."""
@@ -240,6 +233,74 @@ class Runtime:
         finally:
             self.send(inv, "release", restype=None)
 
+    def main(self, fn, late=None, always=False):
+        """`fn()` on the main thread, in one turn of it and inside an autorelease pool, so a sequence of calls
+        sent with `send` runs together and what it makes lives until it returns; its answer, or what it raised.
+        The main thread is asked through dispatch_sync_f from a thread of its own, as `on_main` is, and a turn
+        that does not come in MAIN_WAIT leaves the bridge stuck and is not run if the main thread gets to it
+        later; one that was running then answers to `late(answer)` there instead (what it made is undone).
+        `always`: asked even when the bridge is stuck (BariStore's own view is never left over a-Shell). `fn`
+        never takes the bridge's lock: the thread that waits may hold it."""
+        if self.stuck and not always:
+            raise Missing("the main thread did not answer before")
+        self._prepare()
+        key = next(self.keys)
+        job = self.jobs[key] = Turn(fn)
+        job.late = late
+        done = threading.Event()
+
+        def ask():
+            try:
+                self._sync(key)
+            finally:
+                done.set()
+
+        threading.Thread(target=ask, daemon=True, name="bridge-main").start()
+        if not done.wait(MAIN_WAIT):
+            self.stuck = True
+            job.skip = True
+            raise Missing("the main thread did not answer")
+        if job.error is not None:
+            raise job.error
+        return job.answer
+
+    def _prepare(self):
+        if self.dispatch is not None:
+            return
+        try:
+            libc = ctypes.CDLL(None)
+            queue_at = ctypes.addressof(ctypes.c_char.in_dll(libc, "_dispatch_main_q"))
+            dispatch = libc.dispatch_sync_f
+        except (OSError, AttributeError, ValueError) as e:
+            raise Missing("no dispatch_sync_f (%s)" % e)
+        dispatch.restype, dispatch.argtypes = None, [ctypes.c_void_p, ctypes.c_void_p, _turn]
+        self.callback = _turn(self._run)
+        _kept.append(self.callback)
+        self.main_queue, self.dispatch = queue_at, dispatch
+
+    def _sync(self, key):
+        self.dispatch(self.main_queue, key, self.callback)
+
+    def _run(self, key):
+        """The turn `key`, on the main thread; nothing raised into native code."""
+        job = self.jobs.pop(key, None)
+        if job is None or job.skip:
+            return
+        try:
+            with self.pool():
+                job.answer = job.fn()
+                if job.skip and job.late is not None:
+                    job.late(job.answer)        # the caller gave up while it ran
+        except BaseException as e:
+            job.error = e
+
+
+class Turn:
+    """What `Runtime.main` waits for."""
+
+    def __init__(self, fn):
+        self.fn, self.answer, self.error, self.skip, self.late = fn, None, None, False, None
+
 
 class Pool:
     """An autorelease pool around what one call of the bridge makes."""
@@ -281,9 +342,17 @@ class View:
         self.edge_off = False           # WebKit's swipes at the edges turned off
 
 
+class Own:
+    """BariStore's own view (1.5.1): the view controller that is presented, its web view (both retained
+    while kept) and the window it is in (its scene session's identifier)."""
+
+    def __init__(self, vc, wv, window):
+        self.vc, self.wv, self.window = vc, wv, window
+
+
 class Bridge:
     """What the bridge changed in a-Shell, to put it back. `on`: it holds
-    the web views that show the page."""
+    the web views that show the page, or BariStore's own."""
 
     def __init__(self, runtime=None):
         self.rt = runtime
@@ -292,50 +361,63 @@ class Bridge:
         self.views = []
         self.page_url = ""
         self.given_up = False           # a step failed: a-Shell is left as it is
+        self.own = None                 # BariStore's own view (Own), on an iPhone
+        self.hide = True                # the setting hide_bar: a-Shell's navigator bar hidden, the own view used
         self.catch = None               # what catch_links changed in a-Shell (Catch), until put back
         self.catch_lock = threading.Lock()
-        self.keyboard = []              # (Method, the implementation to put back) of the keyboard's answers made nothing
-        self.keyboard_tried = False
 
     @classmethod
-    def make(cls):
-        """The bridge where it can be (a-Shell on iOS), else one that does nothing."""
+    def make(cls, own=None):
+        """The bridge where it can be (a-Shell on iOS), else one that does nothing. `own`: the view an update's
+        last build handed over (`hand_over`), which this one keeps now."""
         if not ashell.is_ashell():
             return cls(None)
         try:
-            return cls(Runtime())
+            bridge = cls(Runtime())
         except (OSError, AttributeError, Missing) as e:
             log("bridge: no Objective-C runtime (%s): the page goes on alone" % e)
+            if own:
+                own["close"]()
             return cls(None)
+        bridge.hide = state_mod.settings()["hide_bar"]
+        if own:
+            bridge.own, bridge.on = Own(own["vc"], own["wv"], own["window"]), True
+        return bridge
 
     def state(self):
-        """For the page (its `bridge`): whether it holds the page's web views,
-        and whether links reach a running BariStore on an iPhone."""
-        return {"on": self.on, "bar": self.on and all(v.nav is not None for v in self.views),
-                "edges": self.on and all(v.edge_off for v in self.views),
+        """For the page (its `bridge`): whether it holds the page's web views
+        (`own`: BariStore's own), and whether links reach a running BariStore
+        on an iPhone."""
+        mine = self.own is not None
+        return {"on": self.on, "own": mine,
+                "bar": self.on and (mine or self.hide and all(v.nav is not None for v in self.views)),
+                "edges": self.on and (mine or all(v.edge_off for v in self.views)),
                 "links": self.catch is not None}
 
     # ------------------------------------------------------------ the web views
     def start(self, page_url):
-        """Turns WebKit's swipes off and hides the navigator bar on each web
-        view that shows `page_url`, those it did not yet; whether it holds them. Asked again as the page
+        """Turns WebKit's swipes off and hides the navigator bar (the setting)
+        on each web view that shows `page_url`, those it did not yet, and
+        answers whether it holds them (BariStore's own view is always held). Asked again as the page
         loads and comes in front (another window may show it now). A step
         that fails puts everything back, for good."""
-        if self.rt is None or self.given_up:
+        if self.rt is None:
             return False
+        if self.given_up:
+            return self.own is not None
         with self.lock:
             self.page_url = page_url
             try:
                 with self.rt.pool():
                     found = self._find_web_views()
-                    if not found and not self.views:
+                    if not found and not self.views and self.own is None:
                         return False        # not shown yet: asked again
                     for wv in found:
                         view = next((v for v in self.views if v.web_view == wv), None)
                         if view is None:
                             view = self._take(wv)
-                        self._keyboard_off(wv)
-                        self._hide_bar(view)
+                        if self.hide:
+                            self._hide_bar(view)
                 if not self.on:
                     log("bridge: on%s" % (" (navigator bar hidden)" if self.state()["bar"] else ""))
                 self.on = True
@@ -377,7 +459,7 @@ class Bridge:
     def hide_bar(self):
         """The navigator bar hidden again where SwiftUI showed it (the page
         asks as its size changes); whether it is hidden everywhere."""
-        if self.rt is None or not self.on:
+        if self.rt is None or not self.on or not self.hide:
             return False
         with self.lock:
             try:
@@ -387,93 +469,6 @@ class Bridge:
             except Exception as e:
                 log("bridge: the navigator bar stays (%s)" % e)
             return self.state()["bar"]
-
-    def relayout(self):
-        """a-Shell never lays its web view out after a turn (the page stayed at
-        the other way's height): a keyboard notification does. A "UIKeyboard
-        WillHideNotification" with no userInfo is the one that closes the
-        keyboard for it (ContentView.swift:1440-1535: its keyboard height 0
-        and the web view in the page's usual place, either way up) and WebKit
-        and a-Shell's other observers ignore it (they need its frame). Not on
-        an iPad (its layout follows the window); whether it was posted."""
-        if self.rt is None or not self.on or self.ipad():
-            return False
-        with self.lock:
-            try:
-                with self.rt.pool():
-                    center = self.rt.send(self.rt.cls("NSNotificationCenter"), "defaultCenter")
-                    self.rt.on_main(center, "postNotificationName:object:",
-                                    [(_id, self.rt.string("UIKeyboardWillHideNotification")), (_id, None)])
-                return True
-            except Exception as e:
-                log("bridge: could not lay the page out again (%s)" % e)
-                return False
-
-    def _keyboard_off(self, wv):
-        """On an iPhone, once `wv` is in its window: two answers to the
-        keyboard made nothing until `_undo`, each on its own (one that is not
-        there or fails leaves the other, and never gives the bridge up):
-        SwiftUI's hosting view (a-Shell's root views, their class) animating
-        its keyboard safe area, and WebKit's scroll views taking the
-        keyboard's inset, which lets WebKit pan the page up to a field on
-        every iOS (the viewport's interactive-widget does it from 27.3)."""
-        if self.keyboard_tried or self.ipad():
-            return
-        rt = self.rt
-        try:
-            window = rt.on_main(wv, "window", ret=_id)
-            root = window and rt.on_main(window, "rootViewController", ret=_id)
-            host = root and rt.on_main(root, "view", ret=_id)
-            noop = host and rt.imp(rt.method(rt.cls("NSObject"), "self"))  # ignores its arguments; the answer is ignored
-            if host and not noop:
-                raise Missing("NSObject's self")
-        except Exception as e:
-            log("bridge: the keyboard's answers stay (%s)" % e)
-            return
-        if not host:
-            return                      # not in its window yet: asked again at the next start
-        self.keyboard_tried = True
-        for what, find, names in (
-                ("SwiftUI's keyboard animation", lambda: self._hosting_class(host), KEYBOARD_ANSWERS),
-                ("WebKit's keyboard inset", lambda: rt.cls("WKScrollView"), (KEYBOARD_INSET,))):
-            try:
-                self.keyboard += self._silence(find(), names, noop)
-                log("bridge: %s off" % what)
-            except Exception as e:
-                log("bridge: %s stays (%s)" % (what, e))
-
-    def _hosting_class(self, host):
-        cls = self.rt.class_of(host)
-        if "UIHostingView" not in self.rt.class_name(cls):
-            raise Missing("the root view is %s" % self.rt.class_name(cls))
-        return cls
-
-    def _silence(self, cls, names, noop):
-        """`cls`'s methods `names` answer with `noop`, for `cls` and its
-        subclasses alone (one it only inherits gets its own); [(Method, the
-        implementation to put back)]. All or none."""
-        rt = self.rt
-        parent = rt.superclass(cls)
-        methods = [(rt.method(cls, name), name) for name in names]
-        if not all(m for m, _ in methods):
-            raise Missing("iOS has no %s" % " or ".join(n for m, n in methods if not m))
-        done = []
-        try:
-            for method, name in methods:
-                first = rt.imp(method)
-                if parent is not None and rt.method(parent, name) == method:
-                    if not rt.add_method(cls, name, noop, rt.type_encoding(method)):
-                        raise Missing("no method added for %s" % name)
-                    method = rt.method(cls, name)
-                else:
-                    rt.set_imp(method, noop)
-                done.append((method, first))
-        except Exception:
-            for method, first in done:
-                with contextlib.suppress(Exception):
-                    rt.set_imp(method, first)
-            raise
-        return done
 
     def _hide_bar(self, view):
         """Hides the "a-Shell navigator" bar over `view` (S6); left as it is
@@ -528,6 +523,8 @@ class Bridge:
         takes to its terminal (ContentView.swift:1204-1211, only where the
         web view cannot go back). Only where one web view shows the page
         (another window's history is its own); whether it was done."""
+        if self.own is not None:
+            return True             # nothing of a-Shell's before the page's
         if not self.on or len(self.views) != 1:
             return False
         with self.lock:
@@ -552,6 +549,8 @@ class Bridge:
     def shown(self):
         """Whether a web view that shows the page is in a window now (not
         a-Shell's terminal in front of it); None when that cannot be told."""
+        if self.own is not None:
+            return True
         if not self.on:
             return False
         with self.lock:
@@ -571,6 +570,8 @@ class Bridge:
         page_url = page_url or self.page_url
         if self.rt is None or not window or not page_url:
             return False
+        if self.own_shows(window):
+            return True
         rt = self.rt
         with self.lock:
             try:
@@ -588,32 +589,36 @@ class Bridge:
             return False
 
     def reload(self):
-        """The page loaded again in its own web views (no new history entry):
+        """The page loaded again in the web views that show it (no new history entry):
         iOS ended its web process while a-Shell was away (M16)."""
         if not self.on:
             return False
         with self.lock:
             try:
                 with self.rt.pool():
-                    for v in self.views:
-                        self.rt.on_main(v.web_view, "reload", ret=_id)
+                    for wv in [v.web_view for v in self.views] + ([self.own.wv] if self.own else []):
+                        self.rt.on_main(wv, "reload", ret=_id)
                 log("bridge: the page was loaded again")
                 return True
             except Exception as e:
                 log("bridge: could not load the page again (%s)" % e)
                 return False
 
-    def stop(self, to_terminal=False):
+    def stop(self, to_terminal=False, keep=False):
         """Puts back all that was changed; with `to_terminal`, a-Shell's
-        terminal comes back in front (every window's, M19)."""
+        terminal comes back in front (every window's, M19). BariStore's own
+        view is closed with the terminal, whatever the reason (never left
+        over a-Shell with no store behind it), unless `keep`: an update
+        hands it to the next build (`hand_over`)."""
         if self.rt is None:
             return
         self.put_back_links()
         with self.lock:
             try:
                 with self.rt.pool():
+                    closed = not keep and self._close_own(True)
                     self._undo()
-                    if to_terminal:
+                    if to_terminal and not closed:
                         center = self.rt.send(self.rt.cls("NSNotificationCenter"), "defaultCenter")
                         self.rt.on_main(center, "postNotificationName:object:",
                                         [(_id, self.rt.string("hideWebView")), (_id, None)])
@@ -623,12 +628,6 @@ class Bridge:
 
     def _undo(self):
         errors = []
-        keyboard, self.keyboard, self.keyboard_tried = self.keyboard, [], False
-        for method, first in keyboard:
-            try:
-                self.rt.set_imp(method, first)
-            except Exception as e:
-                errors.append(str(e))
         views, self.views = self.views, []
         for view in views:
             for step in (self._show_bar, lambda v: self._edge(v, True), self._release):
@@ -636,9 +635,9 @@ class Bridge:
                     step(view)
                 except Exception as e:
                     errors.append(str(e))
-        if self.on and not errors:
+        if self.on and not errors and views:
             log("bridge: a-Shell's bar and swipes put back")
-        self.on = False
+        self.on = self.own is not None
         if errors:
             log("bridge: putting back: %s" % "; ".join(errors))
 
@@ -646,6 +645,203 @@ class Bridge:
         wv, view.web_view = view.web_view, None
         if wv:
             self.rt.send(wv, "release", restype=None)
+
+    # ------------------------------------------------------------ BariStore's own view
+    def own_shows(self, window):
+        """Whether BariStore's own view is in the a-Shell window `window`."""
+        return self.own is not None and bool(window) and window == self.own.window
+
+    def present(self, url, window, theme):
+        """On an iPhone, the page in a web view of BariStore's own, presented over a-Shell's window `window` (the
+        command's; else the only one, else the one in front); whether it is shown. A step that fails undoes what
+        was done: nothing is presented, and a-Shell's browser is used (the caller's)."""
+        if self.rt is None or self.own is not None or self.ipad():
+            return False
+        with self.lock:
+            try:
+                vc, wv, where = self.rt.main(lambda: self._present(url, window, theme),
+                                             late=lambda made: self._dismiss(*made[:2], False))
+            except Exception as e:
+                log("bridge: no own view (%s): a-Shell's browser" % e)
+                return False
+            self.own, self.on = Own(vc, wv, where), True
+        log("bridge: the page in BariStore's own view")
+        return True
+
+    def _present(self, url, window, theme):
+        """On the main thread (`Runtime.main`, so no lock here): a web view in a view controller, presented over
+        the root one of the window. (the view controller, the web view, the window's identifier), each retained."""
+        rt = self.rt
+
+        def identifier(scene):
+            return rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier"))
+
+        app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+        scenes = rt.items(rt.send(app, "connectedScenes"))
+        scene = next((c for c in scenes if window and identifier(c) == window), None)
+        if scene is None:
+            scene = scenes[0] if len(scenes) == 1 else next(
+                (c for c in scenes if rt.send(c, "activationState", restype=_long) == 0), None)
+        if scene is None:
+            raise Missing("no window")
+        delegate = rt.send(scene, "delegate")
+        top = rt.send(delegate, "window") if rt.responds(delegate, "window") else None
+        root = rt.send(top, "rootViewController") if top else None
+        if not root:
+            raise Missing("no root view controller")
+        if rt.send(root, "presentedViewController"):
+            raise Missing("a-Shell shows something over its window")
+        wv = vc = None
+        try:
+            wv = rt.send(rt.send(rt.cls("WKWebView"), "alloc"), "init")
+            vc = rt.send(rt.send(rt.cls("UIViewController"), "alloc"), "init")
+            if not wv or not vc:
+                raise Missing("no web view made")     # UIKit throws at a nil it is given: never sent one
+            colours = rt.cls("UIColor")
+            rt.send(top, "endEditing:", True, restype=_bool, argtypes=[_bool])     # a-Shell's terminal's keyboard
+            rt.send(wv, "setTranslatesAutoresizingMaskIntoConstraints:", False, restype=None, argtypes=[_bool])
+            rt.send(wv, "setOpaque:", False, restype=None, argtypes=[_bool])
+            rt.send(wv, "setBackgroundColor:", rt.send(colours, "clearColor"), restype=None, argtypes=[_id])
+            if rt.responds(wv, "setInspectable:"):
+                rt.send(wv, "setInspectable:", True, restype=None, argtypes=[_bool])
+            view = rt.send(vc, "view")
+            if not view:
+                raise Missing("no view")
+            # The page's own grey (black in dark): nothing white shows before the page paints.
+            rt.send(view, "setBackgroundColor:", rt.send(colours, "systemGroupedBackgroundColor"),
+                    restype=None, argtypes=[_id])
+            rt.send(view, "addSubview:", wv, restype=None, argtypes=[_id])
+            if not rt.responds(view, "keyboardLayoutGuide"):
+                raise Missing("no keyboard layout guide")
+            guide = rt.send(view, "keyboardLayoutGuide")
+            if not guide:
+                raise Missing("no keyboard layout guide")
+            if rt.responds(guide, "setUsesBottomSafeArea:"):
+                rt.send(guide, "setUsesBottomSafeArea:", False, restype=None, argtypes=[_bool])
+            for edge, to in (("topAnchor", rt.send(view, "topAnchor")),
+                             ("leadingAnchor", rt.send(view, "leadingAnchor")),
+                             ("trailingAnchor", rt.send(view, "trailingAnchor")),
+                             ("bottomAnchor", rt.send(guide, "topAnchor"))):
+                fix = rt.send(rt.send(wv, edge), "constraintEqualToAnchor:", to, argtypes=[_id])
+                rt.send(fix, "setActive:", True, restype=None, argtypes=[_bool])
+            rt.send(vc, "setModalPresentationStyle:", 0, restype=None, argtypes=[_long])      # full screen
+            rt.send(vc, "setModalTransitionStyle:", 2, restype=None, argtypes=[_long])        # cross dissolve
+            rt.send(vc, "setOverrideUserInterfaceStyle:", STYLES.get(theme, 0), restype=None, argtypes=[_long])
+            self._load(wv, url)
+            where = identifier(scene)
+            rt.send(root, "presentViewController:animated:completion:", vc, True, None, restype=None,
+                    argtypes=[_id, _bool, _id])
+            return vc, wv, where
+        except BaseException:
+            for made in (wv, vc):
+                if made:
+                    rt.send(made, "release", restype=None)
+            raise
+
+    def _close_own(self, terminal):
+        """BariStore's own view closed; with `terminal`, a-Shell's terminal comes back first (its own handler of
+        hideWebView gives it the keyboard and resets its browser's state). Whether there was one."""
+        own, self.own = self.own, None
+        if own is None:
+            return False
+        self._close(own, terminal)
+        return True
+
+    def _close(self, own, terminal):
+        try:
+            self.rt.main(lambda: self._dismiss(own.vc, own.wv, terminal), always=True)
+            log("bridge: BariStore's own view closed%s" % (", back to the terminal" if terminal else ""))
+        except Exception as e:
+            log("bridge: could not close BariStore's own view (%s): a-Shell may need to be closed from the app "
+                "switcher" % e)
+
+    def _dismiss(self, vc, wv, terminal):
+        """On the main thread: the own view's controller dismissed and both let go; with `terminal`, a-Shell's
+        terminal comes back first."""
+        rt = self.rt
+        if terminal:
+            rt.send(rt.send(rt.cls("NSNotificationCenter"), "defaultCenter"), "postNotificationName:object:",
+                    rt.string("hideWebView"), None, restype=None, argtypes=[_id, _id])
+        rt.send(vc, "dismissViewControllerAnimated:completion:", True, None, restype=None, argtypes=[_bool, _id])
+        for made in (wv, vc):       # on the main thread: the views go with them
+            rt.send(made, "release", restype=None)
+
+    def hand_over(self):
+        """BariStore's own view for the next build of an update, and forgotten here: the view controller, the web
+        view, the window, and `close` (with the terminal) for a build that does not start."""
+        own, self.own = self.own, None
+        if own is None:
+            return None
+        self.on = False
+        return {"vc": own.vc, "wv": own.wv, "window": own.window, "close": lambda: self._close(own, True)}
+
+    def load(self, url):
+        """The page's address in BariStore's own view (an update's build that serves it on another port)."""
+        if self.own is not None:
+            try:
+                self.rt.main(lambda: self._load(self.own.wv, url))
+            except Exception as e:
+                log("bridge: the own view could not load the page (%s)" % e)
+
+    def _load(self, wv, url):
+        rt = self.rt
+        address = rt.send(rt.cls("NSURL"), "URLWithString:", rt.string(url), argtypes=[_id])
+        if not address:
+            raise Missing("not an address")
+        rt.send(wv, "loadRequest:", rt.send(rt.cls("NSURLRequest"), "requestWithURL:", address, argtypes=[_id]),
+                argtypes=[_id])
+
+    def look(self, theme):
+        """BariStore's own view in the theme (Appearance): its colours, and the status bar's, follow."""
+        if self.own is None:
+            return
+        try:
+            self.rt.main(lambda: self.rt.send(self.own.vc, "setOverrideUserInterfaceStyle:", STYLES.get(theme, 0),
+                                              restype=None, argtypes=[_long]))
+        except Exception as e:
+            log("bridge: the own view keeps its theme (%s)" % e)
+
+    def bar_setting(self, hide, url, theme):
+        """The setting hide_bar as the page saved it. On an iPad, or where an own view cannot be: a-Shell's
+        navigator bar hidden or shown at once. On an iPhone, on: the page moves to an own view (a-Shell's browser
+        blanked and put back; it stays in its browser state under the own view, `_close_own` resets it);
+        off: a-Shell's browser shows the page and the own view goes once it has it. The page opens anew, at
+        Featured, in the other view."""
+        if self.rt is None:
+            return
+        with self.lock:
+            self.hide = hide
+            if hide and self.own is None and self.present(url, next(iter(self.windows()), ""), theme):
+                self._blank()
+                return
+            if not hide and self.own is not None:
+                ashell.show_page(url)
+                time.sleep(SWAP)
+                self._close_own(False)
+                self.on = bool(self.views)
+                return
+            if self.own is not None:
+                return
+            try:
+                with self.rt.pool():
+                    for view in self.views:
+                        view.nav_again = 0
+                        if hide:
+                            self._hide_bar(view)
+                        else:
+                            self._show_bar(view)
+            except Exception as e:
+                log("bridge: the navigator bar stays as it is (%s)" % e)
+
+    def _blank(self):
+        """a-Shell's browsers that showed the page, blank and put back."""
+        try:
+            with self.rt.pool():
+                for view in self.views:
+                    self.rt.on_main(view.web_view, "loadHTMLString:baseURL:", [(_id, self.rt.string("")), (_id, None)])
+        except Exception as e:
+            log("bridge: a-Shell's browser keeps the page (%s)" % e)
+        self._undo()
 
     # ------------------------------------------------------------ iPad windows
     def ipad(self):

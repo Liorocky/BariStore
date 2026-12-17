@@ -195,6 +195,8 @@
  "System": "Sistema",
  "Black background": "Fundo preto",
  "Dark mode on pure black, for OLED screens.": "Modo escuro em preto puro, para telas OLED.",
+ "Hide a-Shell's navigator bar": "Ocultar a barra de navegação do a-Shell",
+ "Off, a-Shell's bar shows above the page, with its terminal and reload buttons.": "Desativado, a barra do a-Shell aparece acima da página, com os botões de terminal e de recarregar.",
  "Help": "Ajuda",
  "Report a problem": "Relatar um problema",
  "Request or suggestion": "Pedido ou sugestão",

@@ -19,7 +19,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402
-from baristore import app as app_mod, state, web  # noqa: E402
+from baristore import app as app_mod, bridge as bridge_mod, state, web  # noqa: E402
 
 KEY = "a" * 32
 
@@ -568,6 +568,9 @@ class Web(unittest.TestCase):
             def window_shows(self, window, url):
                 return window == "w1" and url == web_url
 
+            def own_shows(self, window):
+                return window == "w3"
+
             def stop(self, to_terminal=False):
                 self.calls.append(("stop", to_terminal))
 
@@ -595,6 +598,7 @@ class Web(unittest.TestCase):
             self.assertEqual(b.calls[1:], [("start", web_url), ("bar",)])
             self.assertEqual(self.action(action="window_shows", window="w1")["message"], "yes")
             self.assertEqual(self.action(action="window_shows", window="w2")["message"], "")
+            self.assertEqual(self.action(action="window_shows", window="w3")["message"], "own")
             # The page comes anew: a-Shell's entries before it go, and it is told whether the edges are its own.
             got = self.action(action="history")
             self.assertEqual((got["message"], got["bridge"]["edges"]), ("cleared", True))
@@ -628,6 +632,35 @@ class Web(unittest.TestCase):
         finally:
             self.web.bridge = saved
             self.quit.clear()
+
+    def test_the_settings_reach_the_bridge(self):
+        # hide_bar and the theme change what the bridge shows, once the page has its answer.
+        done, calls = threading.Event(), []
+
+        class Bridge(bridge_mod.Bridge):
+            def bar_setting(self, hide, url, theme):
+                calls.append(("bar", hide, url, theme))
+
+            def look(self, theme):
+                calls.append(("look", theme))
+                done.set()
+
+        saved = self.web.bridge
+        self.web.bridge = Bridge()
+        self.addCleanup(lambda: setattr(self.web, "bridge", saved))
+        self.addCleanup(state.save_settings, {"hide_bar": True, "theme": "system"})
+        self.assertEqual(self.action(action="settings", settings={"oled": True})["message"], "saved")
+        self.assertEqual(self.action(action="settings", settings={"hide_bar": False, "theme": "dark"})["message"], "saved")
+        self.assertTrue(done.wait(10))
+        self.assertEqual(calls, [("bar", False, self.web.url(), "dark"), ("look", "dark")])
+        self.assertIs(state.settings()["hide_bar"], False)
+        done.clear()
+        calls.clear()
+        self.action(action="settings", settings={"hide_bar": True, "theme": "light"})
+        self.assertTrue(done.wait(10))
+        self.assertEqual(calls, [("bar", True, self.web.url(), "light"), ("look", "light")])
+        self.action(action="settings", settings={"hide_bar": "yes"})          # not a boolean: nothing
+        self.assertEqual(calls[2:], [])
 
     def test_leaving_the_exit_screen_without_certainty_or_with_a_failure(self):
         class Bridge:

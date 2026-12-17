@@ -129,13 +129,13 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   they come near; one that failed is not asked again for two minutes; a host that answered 429 waits.
 - **Every press is felt** (`.press`, a sink and a bounce; switches spring; alerts pop over a dim). Reduce Motion
   makes it instant.
-- **The keyboard** (1.5.1; the screen jumped, a code was typed blind): a-Shell sizes its web view at each keyboard
-  note. The document never pans (`fitViewport`; the viewport says `interactive-widget=overlays-content`); the
-  layers fit the visible area (`--vvt`, `--kb`, `--vvh`); the focused field is scrolled into its page; a question
-  with a field sits at the top (`.ov.up`); the code's other ways wait behind "Didn't get a verification code?".
-  SwiftUI's keyboard animation and WebKit's keyboard inset (any iOS 27) are off while BariStore runs, iPhone only (`_keyboard_off`).
-  A turn is told from iOS's orientation, not the size (a-Shell leaves the web view at the old height): the bridge
-  posts a keyboard WillHide note without userInfo, a-Shell's usual layout (`relayout`). Untested on device.
+- **BariStore's own view** (1.5.1; untested on device): a-Shell lays its browser out itself on an iPhone (a height at
+  each keyboard note, never at a turn), so the page jumped with the keyboard and kept its old size after a turn. With
+  `hide_bar` on (Options › Appearance, default) an iPhone shows the page in a web view of BariStore's, in a view
+  controller presented full screen over a-Shell's root (`bridge.present`, public API), pinned above the
+  `keyboardLayoutGuide`: UIKit sizes and turns it, a-Shell's layout never touches it. The page keeps out of the
+  safe-area sides. iPad, the setting off or a failed step: a-Shell's browser as 1.5.0 (the bar shows when off).
+  Closed with the terminal at every end, handed to the next build at an update.
 - **Options**: no two rows the same colour (M18); Sources yellow, above Pairing; Loopback VPN under Install
   options. Featured's top: Search, News, Add IPA (no Sources button: S12, Sources is in Options).
 - **Each page is a layer** (`.pg`) that scrolls in its own box, so the page under the one shown is drawn and a
@@ -152,6 +152,7 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   current entry), turns WebKit's swipes off as it takes each web view (the edges are the page's), shows a-Shell's
   terminal on Quit (`hideWebView`), takes links on an iPhone (S28), and puts it all back when BariStore quits
   (a-Shell's link handler first). A step that fails undoes what was done; the page then goes on without it.
+  Its own view is the exception that must outlive a build and never outlive BariStore (`stop`, `hand_over`).
 - **The history** (owner after alpha.1): two entries of the page's, the exit screen's and the store's over it,
   nothing more (pages are no entries: a picture of a page long gone, or none, is white). With the bridge's
   `_clear` the exit screen's is the first entry, whose left edge a-Shell takes to its terminal, and `makeEntries`
@@ -313,6 +314,8 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - Wi-Fi is any `en` interface with a routable IPv4 address (en2 on some devices; `netinfo._lan`); any utun or
   ipsec interface with an address is a VPN's. Off Wi-Fi the device's lockdown takes no new connection on mobile
   data; it does in Airplane Mode.
+- On an iPhone ContentView sets the browser's `frameHeight` at keyboard notes only; `sceneDidBecomeActive` gives the
+  terminal the keyboard only if `presentedViewController == nil`.
 - WebKit paints in tiles and may leave some unpainted back in front: nothing with a backdrop filter or a blurred
   shadow, and the page is repainted once on its return.
 
@@ -327,10 +330,9 @@ pairing is tried three times (owner, 1.5.0: a device restored from another one s
 
 ## 1.5.0
 
-1.5.0-alpha.1 (2026-12-15) was written anew on 1.4.4 (owner: nothing of the earlier 1.5.0 alphas was looked at;
-the website's files of b81dff3, `docs/index.html`, `docs/links.html`, `docs/lang/*.json` and `docs/strait.svg`,
-were taken as they are). The owner tried alpha.4 on the device and released it as 1.5.0 (2026-12-16). What it
-decided, beside what is above:
+1.5.0-alpha.1 (2026-12-15) was written anew on 1.4.4 (nothing of the earlier 1.5.0 alphas was looked at; the
+website's files of b81dff3 were taken as they are). The owner released alpha.4 as 1.5.0 (2026-12-16). Beside
+what is above:
 
 - The bridge with the page going on without it as its fallback (S1); the navigator bar hidden if nothing breaks
   (S6); no fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are
@@ -352,12 +354,11 @@ decided, beside what is above:
   mobile data, Cancel for every task, sources imported and exported in bulk, links, the log safe to post.
 - **1.4.4** (2026-12-12): an anisette identity's headers from another server when its own does not answer; Apple
   ending the saved sign-in asks for the password; sign-in says why Apple's URL bag failed (issue 53).
-- **1.4.3**: BariStore's own source in place of GitHub's API (its rate limit); removable; no releases for the old
-  platforms; "certificate" for "enterprise certificate"; .bscert export.
-- **1.4.2**: Refresh all as Execute Long Command with progress; Clash Mi with BariStore's profile; Set VPN first.
-- **1.4.1**: the source rows' swipe by transform alone; app groups as AltStore gives them (LinPad).
-- **1.4.0**: the page made anew; several certificates beside the Apple ID (issue 41); Traditional Chinese (issue
-  42); news; Update all; JIT scripts imported; My Apps › In LiveContainer; LiveContainer2 and 3.
+- **1.4.3**: BariStore's own source in place of GitHub's API (its rate limit); no releases for the old platforms;
+  "certificate" for "enterprise certificate"; .bscert export.
+- **1.4.1-1.4.2**: Refresh all as Execute Long Command with progress; Clash Mi with BariStore's profile; app groups.
+- **1.4.0**: the page made anew; several certificates (issue 41); Traditional Chinese (issue 42); news; Update
+  all; JIT scripts imported; My Apps › In LiveContainer; LiveContainer2 and 3.
 - **1.3.x**: JIT as StikDebug with TXM; enterprise profiles for one App ID; fat binaries' 32-bit slices dropped;
   SC_Info's missing .sinf names dropped; keychain groups kept (issue 36); Use main profile (issues 26-28).
 - **1.3.0** (2026-12-01): a-Shell became main.

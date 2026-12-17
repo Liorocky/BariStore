@@ -195,6 +195,8 @@
  "System": "跟隨系統",
  "Black background": "黑色背景",
  "Dark mode on pure black, for OLED screens.": "純黑背景的深色模式，適用於 OLED 螢幕。",
+ "Hide a-Shell's navigator bar": "隱藏 a-Shell 的導覽列",
+ "Off, a-Shell's bar shows above the page, with its terminal and reload buttons.": "關閉時，a-Shell 的導覽列會顯示在頁面上方，附有終端機和重新整理按鈕。",
  "Help": "幫助",
  "Report a problem": "報告問題",
  "Request or suggestion": "需求或建議",

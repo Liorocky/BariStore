@@ -75,7 +75,9 @@ access while a-Shell is in front; refused, the terminal says where to allow it.
 ## The store page
 
 `baristore` runs the store in its a-Shell window: a small HTTP server on a port of `127.0.0.1`, under an address
-with a random key, shown in a-Shell's own web view (`internalbrowser`). The page asks for the store's state about
+with a random key, shown in a-Shell's own web view (`internalbrowser`); on an iPhone, in a web view of BariStore's own
+over a-Shell's window, which UIKit sizes above the keyboard and turns with the device (Options › Appearance › Hide
+a-Shell's navigator bar). The page asks for the store's state about
 once a second and sends what you tap as actions. Long work runs as the one task at a time, on a thread of its own;
 the page shows its steps in a square in the middle and asks its questions (a code, a choice) in alerts, and keeps
 answering meanwhile. Every task has **Cancel**: the task stops at its next step, and what it already did stays

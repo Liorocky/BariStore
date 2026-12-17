@@ -500,6 +500,19 @@ class Web:
                         return
 
 
+def bridge_follows(web, patch):
+    """The settings the page saved, in what the bridge shows: the navigator bar and BariStore's own view
+    (hide_bar), the own view's theme."""
+    settings = state.settings()
+    try:
+        if type(patch.get("hide_bar")) is bool:
+            web.bridge.bar_setting(settings["hide_bar"], web.url(), settings["theme"])
+        if "theme" in patch:
+            web.bridge.look(settings["theme"])
+    except Exception as e:
+        log("page: the bridge could not follow the settings (%r)" % e)
+
+
 def quit_soon(web, app):
     """The exit screen (S2-S4): once the page has its answer, a task that
     runs is cancelled, a-Shell's bar comes back and its terminal comes in
@@ -546,7 +559,7 @@ def _options(r):
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
 # "task: start" line says it.
 QUIET = frozenset((
-    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "bridge_layout", "window_shows", "app_ids",
+    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
@@ -799,7 +812,12 @@ def action(app, r, web):
         if name == "lc_certificate":
             return started("Certificate for LiveContainer", lambda a: a.lc_certificate())
         if name == "settings":
-            state.save_settings(r.get("settings") if isinstance(r.get("settings"), dict) else {})
+            patch = r.get("settings") if isinstance(r.get("settings"), dict) else {}
+            state.save_settings(patch)
+            if "hide_bar" in patch or "theme" in patch:
+                # BariStore's own view and a-Shell's bar follow, from a thread of their own: the page has its answer
+                # first (a switch may take the page away).
+                threading.Thread(target=bridge_follows, args=(web, patch), daemon=True, name="bridge-setting").start()
             return ok("saved")
         if name == "report":
             photos = r.get("photos") if type(r.get("photos")) is int and 0 <= r["photos"] <= PHOTOS else 0
@@ -836,13 +854,11 @@ def action(app, r, web):
             return ok()
         if name == "window_shows":
             # A `baristore` run in another window: does that window show the page already (M8)?
-            return ok("yes" if web.bridge.window_shows(_s(r, "window"), web.url()) else "")
+            window = _s(r, "window")
+            return ok("own" if web.bridge.own_shows(window) else "yes" if web.bridge.window_shows(window, web.url()) else "")
         if name == "bridge_bar":
             # The page's size changed: SwiftUI may have shown the navigator bar again.
             return ok("hidden" if web.bridge.hide_bar() else "")
-        if name == "bridge_layout":
-            # The device was turned: a-Shell lays its web view out for the window again.
-            return ok("laid out" if web.bridge.relayout() else "")
         if name == "history":
             # The page came anew: a-Shell's history entries before it go (its swipe at the edge of the first, the
             # exit screen's, then goes to the terminal).

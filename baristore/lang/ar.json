@@ -195,6 +195,8 @@
  "System": "النظام",
  "Black background": "خلفية سوداء",
  "Dark mode on pure black, for OLED screens.": "الوضع الداكن على أسود خالص، لشاشات OLED.",
+ "Hide a-Shell's navigator bar": "إخفاء شريط التنقل في a-Shell",
+ "Off, a-Shell's bar shows above the page, with its terminal and reload buttons.": "عند الإيقاف، يظهر شريط a-Shell فوق الصفحة، مع زري الطرفية وإعادة التحميل.",
  "Help": "المساعدة",
  "Report a problem": "الإبلاغ عن مشكلة",
  "Request or suggestion": "طلب أو اقتراح",

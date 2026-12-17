@@ -195,6 +195,8 @@
  "System": "Системное",
  "Black background": "Черный фон",
  "Dark mode on pure black, for OLED screens.": "Темный режим на чисто черном фоне для экранов OLED.",
+ "Hide a-Shell's navigator bar": "Скрыть панель навигации a-Shell",
+ "Off, a-Shell's bar shows above the page, with its terminal and reload buttons.": "Если выключено, панель a-Shell показывается над страницей, с кнопками терминала и обновления.",
  "Help": "Справка",
  "Report a problem": "Сообщить о проблеме",
  "Request or suggestion": "Запрос или предложение",

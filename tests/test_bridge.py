@@ -5,8 +5,10 @@ nothing changed; off a device it does nothing."""
 
 import contextlib
 import ctypes
+import itertools
 import os
 import queue
+import subprocess
 import sys
 import threading
 import unittest
@@ -85,46 +87,11 @@ class Hosting(Obj):
         return None
 
 
-class Win(Obj):
-    """A web view's window: truthy to the predicate, and what `window` answers."""
-
-    def __init__(self, host):
-        super().__init__(host=host)
-
-    def __call__(self):
-        return self
-
-    def rootViewController(self):
-        return Obj(view=lambda: self.host)
-
-
-class HostClass(Obj):
-    """An Objective-C class: its own instance methods (name -> Method) and its superclass."""
-
-    def __init__(self, name, parent=None, **methods):
-        super().__init__(name=name, parent=parent, methods={k: Obj(imp=v) for k, v in methods.items()})
-
-    def find(self, name):
-        c = self
-        while c is not None:
-            if name in c.methods:
-                return c.methods[name]
-            c = c.parent
-
-
-def hosting(**methods):
-    """A hosting view whose class (its name has UIHostingView) has `methods` of its own, over a parent with both."""
-    parent = HostClass("Parent", show_="first-show", hide_="first-hide")
-    host = Obj()
-    host.cls = HostClass("SwiftUI._UIHostingView<A>", parent, **methods)
-    return host, parent
-
-
 class WebView(Obj):
     kinds = ("WKWebView",)
 
     def __init__(self, url, nav=None):
-        super().__init__(url=url, swipes=True, window=Win(None), reloads=0, up=Hosting(nav) if nav else None,
+        super().__init__(url=url, swipes=True, window=True, reloads=0, up=Hosting(nav) if nav else None,
                          history=History(["http://localhost/wasm.html", url]))
 
     def setAllowsBackForwardNavigationGestures_(self, on):
@@ -141,8 +108,12 @@ class WebView(Obj):
 
 
 class Scene(Obj):
-    def __init__(self, ident, web_view):
-        super().__init__(ident=ident, the_delegate=Obj(webView=web_view))
+    def __init__(self, ident, web_view, window=None, active=0):
+        super().__init__(ident=ident, active=active,
+                         the_delegate=Obj(webView=web_view, **({"window": lambda: window} if window else {})))
+
+    def activationState(self):
+        return self.active
 
     def delegate(self):
         return self.the_delegate
@@ -167,11 +138,141 @@ class App(Obj):
 
 class Center(Obj):
     def __init__(self):
-        super().__init__(posted=[], objects=[])
+        super().__init__(posted=[], events=None)
 
     def postNotificationName_object_(self, name, obj):
         self.posted.append(name.value)
-        self.objects.append(obj)
+        if self.events is not None:
+            self.events.append("post " + name.value)
+
+
+class Made(Obj):
+    """An object BariStore's own view makes (alloc, init: retained once), with the setters it is sent."""
+
+    def __init__(self, runtime, **kw):
+        super().__init__(runtime=runtime, sent={}, **kw)
+        self.retained = 1
+        runtime.made.append(self)
+
+    def init(self):
+        return self
+
+    def __getattr__(self, name):
+        if name.startswith("set") and name.endswith("_"):
+            return lambda *args: self.sent.__setitem__(name, args[0] if len(args) == 1 else args)
+        raise AttributeError(name)
+
+
+class Constraint(Obj):
+    def __init__(self, a, b):
+        super().__init__(a=a, b=b, active=False)
+
+    def setActive_(self, on):
+        self.active = on
+
+
+class Anchor(Obj):
+    def __init__(self, owner, name):
+        super().__init__(owner=owner, name=name)
+
+    def constraintEqualToAnchor_(self, other):
+        fix = Constraint(self, other)
+        self.owner.constraints.append(fix)
+        return fix
+
+
+def anchored(obj):
+    obj.constraints = []
+    for name in ("topAnchor", "leadingAnchor", "trailingAnchor", "bottomAnchor"):
+        setattr(obj, name, (lambda a: lambda: a)(Anchor(obj, name)))
+
+
+class Anchored(Obj):
+    def __init__(self):
+        super().__init__()
+        anchored(self)
+
+
+class Guide(Anchored):
+    def __init__(self):
+        super().__init__()
+        self.sent = {}
+
+    def setUsesBottomSafeArea_(self, on):
+        self.sent["bottom"] = on
+
+
+class Contents(Anchored):
+    """A view controller's view."""
+
+    def __init__(self):
+        super().__init__()
+        self.guide, self.subviews, self.sent = Guide(), [], {}
+
+    def keyboardLayoutGuide(self):
+        return self.guide
+
+    def addSubview_(self, view):
+        self.subviews.append(view)
+
+    def setBackgroundColor_(self, colour):
+        self.sent["background"] = colour.value
+
+
+class OwnWebView(Made):
+    kinds = ("WKWebView",)
+
+    def __init__(self, runtime):
+        super().__init__(runtime, loaded=None, reloads=0, blanked=0)
+        anchored(self)
+
+    def loadRequest_(self, request):
+        self.loaded = request.url.text
+
+    def reload(self):
+        self.reloads += 1
+
+    def loadHTMLString_baseURL_(self, text, base):
+        self.blanked += 1
+
+
+class Controller(Made):
+    kinds = ("UIViewController",)
+
+    def __init__(self, runtime):
+        super().__init__(runtime, contents=Contents(), presenter=None, dismissed=False)
+
+    def view(self):
+        return self.contents
+
+    def dismissViewControllerAnimated_completion_(self, animated, completion):
+        self.runtime.events.append("dismiss")
+        self.dismissed = True
+        self.presenter.presented = None
+
+
+class Root(Obj):
+    def __init__(self, runtime):
+        super().__init__(runtime=runtime, presented=None)
+
+    def presentedViewController(self):
+        return self.presented
+
+    def presentViewController_animated_completion_(self, vc, animated, completion):
+        self.runtime.events.append("present")
+        vc.presenter, self.presented = self, vc
+
+
+class Window(Obj):
+    def __init__(self, root):
+        super().__init__(root=root, ended=0)
+
+    def rootViewController(self):
+        return self.root
+
+    def endEditing_(self, force):
+        self.ended += 1
+        return True
 
 
 class FakeRuntime:
@@ -180,20 +281,28 @@ class FakeRuntime:
 
     def __init__(self):
         self.app, self.center = App(), Center()
+        self.center.events = self.events = []
         self.stuck = False
         self.has_method = True
         self.method_ = Obj(imp=ORIGINAL)    # a-Shell's scene:openURLContexts:, its implementation's address
         self.imps = {ORIGINAL: lambda *args: self.original_calls.append(args)}
         self.original_calls = []
+        self.made = []
+        self.root = Root(self)
+        self.window = Window(self.root)
         self.classes = {
+            "WKWebView": Obj(alloc=lambda: OwnWebView(self)),
+            "UIViewController": Obj(alloc=lambda: Controller(self)),
+            "UIColor": Obj(clearColor=lambda: Text("clear"), systemGroupedBackgroundColor=lambda: Text("grouped")),
+            "NSURL": Obj(URLWithString_=lambda text: Obj(text=text.value)),
+            "NSURLRequest": Obj(requestWithURL_=lambda url: Obj(url=url)),
+
             "UIApplication": Obj(sharedApplication=lambda: self.app),
             "NSPredicate": Obj(predicateWithFormat_=lambda f: Predicate(f.value)),
             "NSNotificationCenter": Obj(defaultCenter=lambda: self.center),
             "UIDevice": Obj(currentDevice=lambda: Obj(model=lambda: Text(self.model))),
         }
         self.model = "iPhone"
-        self.classes["NSObject"] = HostClass("NSObject", self_=NOOP)
-        self.classes["WKScrollView"] = HostClass("WKScrollView", HostClass("UIScrollView", inset_="first-inset"))
 
     def cls(self, name):
         if name not in self.classes:
@@ -225,6 +334,11 @@ class FakeRuntime:
     def pool(self):
         yield
 
+    def main(self, fn, late=None, always=False):
+        if self.stuck and not always:
+            raise Missing("the main thread did not answer")
+        return fn()
+
     def on_main(self, obj, name, args=(), ret=None):
         if self.stuck:
             raise Missing("the main thread did not answer %s" % name)
@@ -232,24 +346,9 @@ class FakeRuntime:
         return answer if ret is not None else None
 
     def class_of(self, obj):
-        return getattr(obj, "cls", "SceneDelegate")
-
-    def class_name(self, cls):
-        return cls.name
-
-    def superclass(self, cls):
-        return cls.parent
-
-    def type_encoding(self, method):
-        return b"v24@0:8@16"
-
-    def add_method(self, cls, name, address, types):
-        cls.methods[SELECTORS[name]] = Obj(imp=address)
-        return True
+        return "SceneDelegate"
 
     def method(self, cls, name):
-        if isinstance(cls, HostClass):
-            return cls.find(SELECTORS[name])
         return self.method_ if self.has_method and name == "scene:openURLContexts:" else None
 
     def imp(self, method):
@@ -272,9 +371,6 @@ class FakeRuntime:
 
 
 ORIGINAL = 1
-NOOP = 99
-SELECTORS = {"keyboardWillShowWithNotification:": "show_", "keyboardWillHideWithNotification:": "hide_", "self": "self_",
-             bridge.KEYBOARD_INSET: "inset_"}
 
 
 def context(url):
@@ -305,7 +401,7 @@ class BridgeTest(unittest.TestCase):
         self.assertTrue(self.b.start(URL))
         self.assertFalse(self.wv.swipes)                # the edges are the page's own swipe, everywhere
         self.assertTrue(self.nav.hidden)
-        self.assertEqual(self.b.state(), {"on": True, "bar": True, "edges": True, "links": False})
+        self.assertEqual(self.b.state(), {"on": True, "own": False, "bar": True, "edges": True, "links": False})
         self.assertFalse(changed(self.terminal))        # a window that shows another page is left as it is
         self.assertTrue(self.b.start(URL))              # asked again: nothing more
         self.assertFalse(self.wv.swipes)
@@ -317,80 +413,6 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.b.state()["on"], False)
         self.b.stop()                                   # twice: nothing more
         self.assertEqual(self.rt.center.posted, ["hideWebView"])
-
-    def test_relayout_posts_a_keyboard_closing_without_userinfo(self):
-        self.assertFalse(self.b.relayout())             # not on yet
-        self.assertTrue(self.b.start(URL))
-        self.assertTrue(self.b.relayout())
-        self.assertEqual(self.rt.center.posted, ["UIKeyboardWillHideNotification"])
-        self.assertIsNone(self.rt.center.objects[0])
-
-    def test_relayout_not_on_an_ipad_nor_off_a_device(self):
-        self.assertTrue(self.b.start(URL))
-        self.rt.model = "iPad"
-        self.assertFalse(self.b.relayout())
-        self.b.stop()
-        self.rt.model = "iPhone"
-        self.assertFalse(self.b.relayout())             # off
-        self.assertFalse(Bridge(None).relayout())
-        self.assertEqual(self.rt.center.posted, [])
-
-    def test_relayout_with_a_main_thread_that_does_not_answer(self):
-        self.assertTrue(self.b.start(URL))
-        self.rt.stuck = True
-        self.assertFalse(self.b.relayout())
-        self.assertEqual(self.rt.center.posted, [])
-
-    def test_swiftuis_keyboard_answers_made_nothing_while_it_runs(self):
-        host, parent = hosting(show_="own-show")        # one of its own, one inherited
-        self.wv.window = Win(host)
-        self.assertTrue(self.b.start(URL))
-        own, inherited = host.cls.methods["show_"], host.cls.methods["hide_"]
-        self.assertEqual([own.imp, inherited.imp], [NOOP, NOOP])
-        self.assertEqual(parent.methods["hide_"].imp, "first-hide")     # the parent's is left
-        scroll = self.rt.classes["WKScrollView"]
-        self.assertEqual(scroll.methods["inset_"].imp, NOOP)                # WebKit's scroll views take no inset
-        self.assertEqual(scroll.parent.methods["inset_"].imp, "first-inset")
-        self.assertTrue(self.b.start(URL))              # once
-        self.b.stop()
-        self.assertEqual([own.imp, inherited.imp, scroll.methods["inset_"].imp], ["own-show", "first-hide", "first-inset"])
-
-    def test_keyboard_answers_once_the_web_view_is_in_its_window(self):
-        host, _ = hosting(show_="own-show")
-        self.wv.window = Win(None)                      # no root view yet
-        self.assertTrue(self.b.start(URL))
-        self.assertEqual(self.b.keyboard, [])
-        self.wv.window = Win(host)
-        self.assertTrue(self.b.start(URL))              # asked again
-        self.assertEqual(host.cls.methods["show_"].imp, NOOP)
-        self.b.stop()
-
-    def test_swiftuis_keyboard_answers_left_where_they_are_not_as_read(self):
-        for host in (Obj(cls=HostClass("Other", None, show_=1, hide_=2)),
-                     Obj(cls=HostClass("SwiftUI._UIHostingView<A>", None, show_=1)),
-                     None):
-            self.b = Bridge(self.rt)
-            self.wv.window = Win(host)
-            self.assertTrue(self.b.start(URL))
-            self.assertTrue(self.b.state()["on"])
-            if host is not None:
-                self.assertNotIn(NOOP, [m.imp for m in host.cls.methods.values()])
-            self.b.stop()
-        host, _ = hosting(show_="own-show")
-        self.rt.set_imp = lambda method, address: (_ for _ in ()).throw(Missing("no")) if address == NOOP else None
-        self.b = Bridge(self.rt)
-        self.wv.window = Win(host)
-        self.assertTrue(self.b.start(URL))              # a failure there never gives the bridge up
-        self.assertEqual(host.cls.methods["show_"].imp, "own-show")
-        self.assertEqual(self.b.keyboard, [])
-
-    def test_swiftuis_keyboard_answers_left_on_an_ipad(self):
-        host, _ = hosting(show_="own-show")
-        self.wv.window = Win(host)
-        self.rt.model = "iPad"
-        self.assertTrue(self.b.start(URL))
-        self.assertEqual(host.cls.methods["show_"].imp, "own-show")
-        self.assertNotIn("hide_", host.cls.methods)
 
     def test_not_shown_yet_asked_again(self):
         self.wv.url = ""
@@ -470,7 +492,7 @@ class BridgeTest(unittest.TestCase):
     def test_no_bar_found(self):
         self.wv.up = None
         self.assertTrue(self.b.start(URL))
-        self.assertEqual(self.b.state(), {"on": True, "bar": False, "edges": True, "links": False})
+        self.assertEqual(self.b.state(), {"on": True, "own": False, "bar": False, "edges": True, "links": False})
 
     def test_shown_reload_and_windows(self):
         self.assertFalse(self.b.shown())
@@ -640,8 +662,350 @@ class BridgeTest(unittest.TestCase):
                          or b.clear_history())
         self.assertFalse(b.to_window("w1", "w2"))
         b.stop(to_terminal=True)
-        self.assertEqual(b.state(), {"on": False, "bar": False, "edges": False, "links": False})
+        self.assertEqual(b.state(), {"on": False, "own": False, "bar": False, "edges": False, "links": False})
         self.assertEqual(bridge.context(), "")
+
+
+class OwnViewTest(unittest.TestCase):
+    """BariStore's own view on an iPhone (1.5.1): a web view in a view controller presented over a-Shell's root
+    one, pinned to the keyboard's layout guide."""
+
+    def setUp(self):
+        self.rt = FakeRuntime()
+        self.wv = WebView(URL, Nav())
+        self.rt.app.scenes = [Scene("w1", self.wv, self.rt.window), Scene("w2", None, Window(Root(self.rt)))]
+        self.b = Bridge(self.rt)
+        self.shown = []
+        saved = bridge.ashell.show_page, bridge.SWAP
+        bridge.ashell.show_page = lambda url: self.shown.append(url) or True
+        bridge.SWAP = 0
+        self.addCleanup(lambda: (setattr(bridge.ashell, "show_page", saved[0]), setattr(bridge, "SWAP", saved[1])))
+
+    def own(self):
+        return self.b.own.vc
+
+    def test_the_page_in_its_own_view(self):
+        self.assertTrue(self.b.present(URL, "w1", "dark"))
+        vc = self.own()
+        view, wv = vc.contents, vc.contents.subviews[0]
+        self.assertEqual(self.b.state(), {"on": True, "own": True, "bar": True, "edges": True, "links": False})
+        self.assertEqual(self.rt.window.ended, 1)               # the terminal's keyboard goes
+        self.assertEqual(wv.loaded, URL)
+        self.assertEqual((wv.sent["setTranslatesAutoresizingMaskIntoConstraints_"], wv.sent["setOpaque_"]), (False, False))
+        self.assertEqual(wv.sent["setBackgroundColor_"].value, "clear")
+        self.assertEqual(view.sent["background"], "grouped")
+        self.assertEqual(vc.sent["setOverrideUserInterfaceStyle_"], 2)
+        self.assertEqual((vc.sent["setModalPresentationStyle_"], vc.sent["setModalTransitionStyle_"]), (0, 2))
+        self.assertEqual(view.guide.sent, {"bottom": False})
+        want = [("topAnchor", view.topAnchor()), ("leadingAnchor", view.leadingAnchor()),
+                ("trailingAnchor", view.trailingAnchor()), ("bottomAnchor", view.guide.topAnchor())]
+        self.assertEqual([(c.a.name, c.b) for c in wv.constraints], want)
+        self.assertTrue(all(c.active for c in wv.constraints))
+        self.assertEqual([m.retained for m in self.rt.made], [1, 1])
+        self.assertTrue(self.b.present(URL, "w1", "dark") is False)     # one at a time
+        self.assertTrue(self.b.start(URL))
+        self.assertTrue(self.b.state()["on"])
+
+    def test_the_window_of_the_command_the_only_one_or_the_one_in_front(self):
+        self.assertTrue(self.b.present(URL, "w2", "system"))
+        self.assertIs(self.rt.app.scenes[1].delegate().window().root.presented, self.own())
+        self.assertIsNone(self.rt.root.presented)
+        self.assertEqual(self.b.own.window, "w2")
+        self.assertEqual(self.own().sent["setOverrideUserInterfaceStyle_"], 0)
+        self.b.stop()
+        rt = self.rt = self.b.rt = FakeRuntime()
+        rt.app.scenes = [Scene("w1", None, rt.window)]
+        self.assertTrue(self.b.present(URL, "", "light"))       # the only window
+        self.assertEqual((self.b.own.window, self.own().sent["setOverrideUserInterfaceStyle_"]), ("w1", 1))
+        self.b.stop()
+        rt = self.rt = self.b.rt = FakeRuntime()
+        rt.app.scenes = [Scene("w1", None, Window(Root(rt)), active=2), Scene("w2", None, rt.window)]
+        self.assertTrue(self.b.present(URL, "gone", "system"))  # the one in front
+        self.assertEqual(self.b.own.window, "w2")
+
+    def test_where_it_cannot_be_nothing_is_left(self):
+        self.rt.root.presented = Obj()                          # a-Shell shows something over its window
+        self.assertFalse(self.b.present(URL, "w1", "system"))
+        self.assertEqual((self.rt.made, self.rt.events), ([], []))
+        self.rt.root.presented = None
+        self.rt.model = "iPad"
+        self.assertFalse(self.b.present(URL, "w1", "system"))
+        self.assertEqual((self.rt.made, self.rt.window.ended), ([], 0))
+        self.rt.model = "iPhone"
+        del self.rt.classes["UIColor"]                          # a step after both were made
+        self.assertFalse(self.b.present(URL, "w1", "system"))
+        self.assertEqual([m.retained for m in self.rt.made], [0, 0])
+        self.assertEqual((self.rt.events, self.rt.root.presented, self.b.own), ([], None, None))
+        self.assertFalse(self.b.state()["on"])
+        del self.rt.classes["WKWebView"]
+        self.assertFalse(self.b.present(URL, "w1", "system"))
+        self.rt.classes["WKWebView"] = Obj(alloc=lambda: OwnWebView(self.rt))
+        self.rt.classes["UIColor"] = Obj(clearColor=lambda: Text("clear"), systemGroupedBackgroundColor=lambda: Text("g"))
+        self.rt.app.scenes = []
+        self.assertFalse(self.b.present(URL, "w1", "system"))   # no window
+        self.rt.stuck = True
+        self.assertFalse(self.b.present(URL, "w1", "system"))
+        self.assertFalse(Bridge(None).present(URL, "w1", "system"))
+
+    def test_no_keyboard_guide_is_no_own_view(self):
+        class Plain(Controller):
+            def view(self):
+                return Obj(setBackgroundColor_=lambda c: None, addSubview_=lambda v: None)
+        self.rt.classes["UIViewController"] = Obj(alloc=lambda: Plain(self.rt))
+        self.assertFalse(self.b.present(URL, "w1", "system"))
+        self.assertEqual(([m.retained for m in self.rt.made], self.rt.root.presented), ([0, 0], None))
+
+    def test_stop_closes_it_with_the_terminal(self):
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        vc = self.own()
+        self.b.stop()                                           # whatever the reason
+        self.assertEqual(self.rt.events, ["present", "post hideWebView", "dismiss"])
+        self.assertEqual(([m.retained for m in self.rt.made], self.rt.root.presented, self.b.own), ([0, 0], None, None))
+        self.assertFalse(self.b.state()["on"])
+        self.assertTrue(vc.dismissed)
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        self.b.stop(to_terminal=True)                           # the terminal is asked once
+        self.assertEqual(self.rt.center.posted, ["hideWebView"] * 2)
+
+    def test_an_update_hands_it_over(self):
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        vc = self.own()
+        self.b.stop(keep=True)
+        self.assertEqual((self.rt.events, vc.dismissed), (["present"], False))
+        given = self.b.hand_over()
+        self.assertEqual(set(given), {"vc", "wv", "window", "close"})
+        self.assertIsNone(self.b.own)
+        self.assertIsNone(self.b.hand_over())
+        saved = bridge.ashell.is_ashell, bridge.Runtime
+        bridge.ashell.is_ashell, bridge.Runtime = lambda: True, lambda: self.rt
+        self.addCleanup(lambda: (setattr(bridge.ashell, "is_ashell", saved[0]), setattr(bridge, "Runtime", saved[1])))
+        again = Bridge.make(own=given)
+        self.assertEqual((again.own.vc, again.own.window, again.state()["on"]), (vc, "w1", True))
+        self.assertEqual(self.rt.events, ["present"])           # nothing closed or retained again
+        self.assertEqual([m.retained for m in self.rt.made], [1, 1])
+        again.stop()
+        self.assertEqual(self.rt.events, ["present", "post hideWebView", "dismiss"])
+        self.assertEqual([m.retained for m in self.rt.made], [0, 0])
+        # A build that does not start closes what it was handed with its own `close`.
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        self.b.stop(keep=True)
+        self.b.hand_over()["close"]()
+        self.assertEqual(self.rt.root.presented, None)
+        # No runtime this time: the view is closed, not left over a-Shell.
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        self.b.stop(keep=True)
+        given = self.b.hand_over()
+        bridge.Runtime = lambda: 1 / 0 if False else (_ for _ in ()).throw(OSError("no objc"))
+        self.assertIsNone(Bridge.make(own=given).rt)
+        self.assertEqual(self.rt.root.presented, None)
+
+    def test_the_window_the_page_and_its_history(self):
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        wv = self.own().contents.subviews[0]
+        self.assertTrue(self.b.own_shows("w1") and not self.b.own_shows("w2") and not self.b.own_shows(""))
+        self.assertTrue(self.b.window_shows("w1", URL))
+        self.assertFalse(self.b.window_shows("w2", URL))
+        self.assertTrue(self.b.shown())
+        self.assertTrue(self.b.clear_history())                 # nothing of a-Shell's before the page
+        self.assertTrue(self.b.reload())
+        self.assertEqual(wv.reloads, 1)
+        self.assertTrue(self.b.start(URL))                      # nothing of a-Shell's to take: still held
+        self.assertTrue(self.b.state()["edges"])
+        self.b.load(URL + "x")
+        self.assertEqual(wv.loaded, URL + "x")
+        self.b.look("light")
+        self.assertEqual(self.own().sent["setOverrideUserInterfaceStyle_"], 1)
+        self.rt.stuck = True
+        self.b.load(URL)                                        # a main thread that does not answer: logged
+        self.b.look("dark")
+        self.assertEqual(self.own().sent["setOverrideUserInterfaceStyle_"], 1)
+
+    def test_the_setting_on_an_iphone(self):
+        self.assertTrue(self.b.start(URL))                      # a-Shell's browser shows the page
+        self.assertTrue(self.wv.up.nav.hidden)
+        self.b.bar_setting(False, URL, "system")                # off: the bar shows again
+        self.assertFalse(self.wv.up.nav.hidden)
+        self.assertFalse(self.b.state()["bar"])
+        self.assertIsNone(self.b.own)
+        self.b.bar_setting(True, URL, "dark")                   # on: the page moves to its own view
+        self.assertIsNotNone(self.b.own)
+        self.assertEqual(self.b.own.window, "w1")
+        self.assertTrue(self.wv.swipes)                         # a-Shell's browser put back
+        self.assertEqual((self.b.views, self.wv.retained, self.shown), ([], 0, []))
+        self.assertEqual(self.own().sent["setOverrideUserInterfaceStyle_"], 2)
+        self.assertTrue(self.b.state()["on"])
+        self.b.bar_setting(True, URL, "dark")                   # already: nothing more
+        self.assertEqual(len(self.rt.made), 2)
+        self.b.bar_setting(False, URL, "dark")                  # off: a-Shell's browser, then the own view goes
+        self.assertEqual(self.shown, [URL])
+        self.assertEqual(self.rt.events, ["present", "dismiss"])    # no hideWebView: it would hide the browser
+        self.assertEqual(([m.retained for m in self.rt.made], self.b.own, self.rt.center.posted), ([0, 0], None, []))
+        self.assertFalse(self.b.state()["on"])
+        self.assertTrue(self.b.start(URL))                      # a-Shell's browser has the page: taken, bar shown
+        self.assertFalse(self.wv.up.nav.hidden)
+        self.assertEqual(self.b.state(), {"on": True, "own": False, "bar": False, "edges": True, "links": False})
+
+    def test_a_shells_browser_blanked_as_the_own_view_comes(self):
+        loads = []
+        self.wv.loadHTMLString_baseURL_ = lambda text, base: loads.append(text.value)
+        self.assertTrue(self.b.start(URL))
+        self.b.bar_setting(True, URL, "system")
+        self.assertEqual(loads, [""])
+
+    def test_the_setting_on_an_ipad_or_where_the_own_view_fails(self):
+        for fail in ("ipad", "present"):
+            self.rt = self.b.rt = FakeRuntime()
+            self.wv = WebView(URL, Nav())
+            self.rt.app.scenes = [Scene("w1", self.wv, self.rt.window)]
+            self.b.views, self.b.on, self.b.own = [], False, None
+            if fail == "ipad":
+                self.rt.model = "iPad"
+            else:
+                del self.rt.classes["UIColor"]
+            self.assertTrue(self.b.start(URL))
+            self.assertTrue(self.wv.up.nav.hidden)
+            self.b.bar_setting(False, URL, "system")
+            self.assertFalse(self.wv.up.nav.hidden, fail)
+            self.assertFalse(self.b.hide_bar())                 # off: not hidden again
+            self.b.bar_setting(True, URL, "system")
+            self.assertTrue(self.wv.up.nav.hidden, fail)
+            self.assertEqual((self.b.own, self.rt.made if fail == "ipad" else [m.retained for m in self.rt.made]),
+                             (None, [] if fail == "ipad" else [0, 0]), fail)
+            self.assertEqual(self.b.state()["bar"], True)
+        self.b.hide = False
+        self.assertEqual(self.b.state()["bar"], False)
+        self.wv.up.nav.hidden = False
+        self.assertTrue(self.b.start(URL))
+        self.assertFalse(self.wv.up.nav.hidden)                 # a page loaded with the setting off: the bar stays
+        Bridge(None).bar_setting(True, URL, "system")           # off a device: nothing
+
+    def test_off_a_device_nothing_of_it(self):
+        b = Bridge(None)
+        self.assertFalse(b.present(URL, "w1", "system"))
+        self.assertIsNone(b.hand_over())
+        self.assertFalse(b.own_shows("w1"))
+        b.look("dark")
+        b.load(URL)
+
+
+class MainThreadTest(unittest.TestCase):
+    """Runtime.main: a turn on the main thread, here another thread that calls `_run` as dispatch_sync_f would."""
+
+    class Loop(bridge.Runtime):
+        def __init__(self, answers=True):
+            self.stuck, self.jobs, self.keys, self.answers = False, {}, itertools.count(1), answers
+            self.ran, self.finished = [], threading.Event()
+
+        def _prepare(self):
+            pass
+
+        def pool(self):
+            return contextlib.nullcontext()
+
+        def _sync(self, key):
+            if self.answers:
+                self.ran.append(threading.current_thread().name)
+                self._run(key)
+            else:
+                self.gate.wait(5)
+                self._run(key)
+                self.finished.set()
+
+    def test_its_answer_or_what_it_raised(self):
+        rt = self.Loop()
+        self.assertEqual(rt.main(lambda: 42), 42)
+        with self.assertRaises(ZeroDivisionError):
+            rt.main(lambda: 1 / 0)
+        self.assertNotEqual(rt.ran[0], threading.current_thread().name)
+        self.assertEqual((rt.jobs, rt.stuck), ({}, False))
+
+    def test_a_main_thread_that_does_not_answer_leaves_the_bridge_stuck_and_the_turn_unrun(self):
+        rt, ran = self.Loop(False), []
+        rt.gate = threading.Event()
+        saved, bridge.MAIN_WAIT = bridge.MAIN_WAIT, 0.05
+        self.addCleanup(lambda: setattr(bridge, "MAIN_WAIT", saved))
+        with self.assertRaises(Missing):
+            rt.main(lambda: ran.append(1))
+        self.assertTrue(rt.stuck)
+        rt.gate.set()                                           # the main thread gets to it later
+        self.assertTrue(rt.finished.wait(5))
+        self.assertEqual((ran, rt.jobs), ([], {}))
+        with self.assertRaises(Missing):
+            rt.main(lambda: ran.append(2))
+
+    def test_a_turn_still_running_as_its_caller_gives_up_undoes_what_it_made(self):
+        rt, undone = self.Loop(False), []
+        rt.gate = threading.Event()
+        saved, bridge.MAIN_WAIT = bridge.MAIN_WAIT, 0.05
+        self.addCleanup(lambda: setattr(bridge, "MAIN_WAIT", saved))
+
+        def slow():
+            rt.gate.wait(5)         # the caller gives up while this runs
+            return "made"
+        rt._sync = lambda key: (rt._run(key), rt.finished.set())
+        threading.Timer(0.2, rt.gate.set).start()
+        with self.assertRaises(Missing):
+            rt.main(slow, late=undone.append)
+        self.assertTrue(rt.finished.wait(5))
+        self.assertEqual(undone, ["made"])
+
+    def test_a_stuck_bridge_still_asks_to_close_its_own_view(self):
+        rt, ran = self.Loop(), []
+        rt.stuck = True
+        with self.assertRaises(Missing):
+            rt.main(lambda: ran.append("other"))
+        rt.main(lambda: ran.append("close"), always=True)
+        self.assertEqual(ran, ["close"])
+
+    def test_no_dispatch_is_missing(self):
+        rt = self.Loop()
+        rt._prepare = lambda: bridge.Runtime._prepare(rt)
+        rt.dispatch = None
+        with self.assertRaises(Missing):
+            rt.main(lambda: 1)
+
+
+class LauncherTest(unittest.TestCase):
+    """launcher.run with a fake `baristore` package: an own view handed over is closed when no build takes it."""
+
+    SCRIPT = r"""
+import importlib.util, os, sys
+sys.path.insert(0, sys.argv[1])
+spec = importlib.util.spec_from_file_location("launcher", sys.argv[2])
+launcher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launcher)
+try:
+    print("code", launcher.run([]))
+except RuntimeError as e:
+    print("raised", e)
+"""
+
+    def run_with(self, main_source):
+        root = helpers.scratch("launcher")
+        pkg = os.path.join(root, "baristore")
+        os.makedirs(pkg, exist_ok=True)
+        for name, text in (("__init__.py", ""), ("main.py", main_source),
+                           ("log.py", "def line(text):\n    print('log', text.splitlines()[0])\n")):
+            with open(os.path.join(pkg, name), "w") as f:
+                f.write(text)
+        launcher_py = os.path.join(os.path.dirname(os.path.abspath(bridge.__file__)), "launcher.py")
+        out = subprocess.run([sys.executable, "-I", "-c", self.SCRIPT, root, launcher_py], capture_output=True, text=True,
+                             timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout.split("\n")
+
+    def test_closed_when_the_next_build_does_not_take_it(self):
+        # The first build hands its own view over and asks for an update; the next one raises, ends, or takes it.
+        source = ("UPDATED = 75\n"
+                  "def close():\n    print('closed')\n"
+                  "def main(argv, restarted, kept):\n"
+                  "    if not restarted:\n        kept['own'] = {'close': close}\n        return UPDATED\n"
+                  "    %s\n")
+        for second, want in (("raise RuntimeError('boom')", ["closed", "log update: the new build did not start:", "raised boom"]),
+                             ("return 0", ["closed", "code 0"]),
+                             ("kept.pop('own'); return 0", ["code 0"])):
+            got = self.run_with(source % second)
+            self.assertEqual([g[:len(w)] for g, w in zip(got, want)], want, second)
 
 
 if __name__ == "__main__":

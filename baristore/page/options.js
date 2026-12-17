@@ -137,7 +137,9 @@ VIEWS.appearance = () => {
   const theme = S.settings.theme || "system";
   return pageHtml(t("Appearance"), `<div class="seg">${Object.entries(THEMES).map(([v, l]) =>
       `<button class="${theme === v ? "on" : ""}" data-v="${v}" onclick="setTheme(this.dataset.v)">${t(l)}</button>`).join("")}</div>
-    <div class="card" style="margin-top:16px">${toggleRow("oled", t("Black background"), t("Dark mode on pure black, for OLED screens."), S.settings.oled)}</div>`);
+    <div class="card" style="margin-top:16px">${toggleRow("oled", t("Black background"), t("Dark mode on pure black, for OLED screens."), S.settings.oled)}</div>
+    ${!S.bridge?.on ? "" : `<div class="card" style="margin-top:16px">${toggleRow("hide_bar", t("Hide a-Shell's navigator bar"),
+      t("Off, a-Shell's bar shows above the page, with its terminal and reload buttons."), S.settings.hide_bar !== false)}</div>`}`);
 };
 VIEWS.language = () => {
   const set = S.settings.language || "";
