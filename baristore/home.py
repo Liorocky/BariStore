@@ -74,8 +74,10 @@ def profile(target, picture):
     name = texts.say("BariStore on the Home Screen") if target.words == ["baristore"] else texts.say("{0} with JIT", target.label)
     clip = {"PayloadType": "com.apple.webClip.managed", "PayloadVersion": 1, "PayloadIdentifier": ident + ".clip",
             "PayloadUUID": str(uuid.uuid5(uuid.NAMESPACE_URL, ident + ".clip")), "PayloadDisplayName": target.label,
-            "Label": target.label, "URL": address(target.words), "IsRemovable": True, "FullScreen": False,
-            "Precomposed": True}
+            "Label": target.label, "URL": address(target.words), "IsRemovable": True, "Precomposed": True,
+            # Full screen, as LiveContainer's own: a web app, not Safari, opens the scheme, with no question (a
+            # Web Clip in Safari asked "Open in a-Shell?" at every tap, alpha.4).
+            "FullScreen": True, "IgnoreManifestScope": True}
     if picture:
         clip["Icon"] = picture
     return plistlib.dumps({"PayloadType": "Configuration", "PayloadVersion": 1, "PayloadIdentifier": ident,

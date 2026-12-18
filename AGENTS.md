@@ -282,7 +282,7 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   last screen, those cards; the Shortcut's steps wait under "Show the Shortcut"; Refresh stays a Shortcut) is a profile
   with a Web Clip to `ashellplus://baristore` (mini: `ashellmini`; both take `ashell`) or the link `baristore open jit|lcjit ID`
   (JIT from the page at once; it waits for the loopback VPN, a command fails: NO_VPN), given to Safari from a share
-  while a background task (`bridge.keep_running`) keeps a-Shell on. Safari asks at each tap (MDM only).
+  while a background task (`bridge.keep_running`) keeps a-Shell on. Full screen, as LiveContainer's: no Safari prompt.
 
 ## a-Shell (facts we rely on)
 

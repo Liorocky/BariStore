@@ -63,8 +63,8 @@ class Profile(unittest.TestCase):
                              ("Configuration", ident, name))
             self.assertEqual((clip["PayloadType"], clip["URL"], clip["Label"], clip["Icon"]),
                              ("com.apple.webClip.managed", url, target.label, b"png"))
-            self.assertEqual((clip["IsRemovable"], clip["FullScreen"], clip["Precomposed"], clip["PayloadVersion"]),
-                             (True, False, True, 1))
+            self.assertEqual((clip["IsRemovable"], clip["FullScreen"], clip["IgnoreManifestScope"], clip["Precomposed"],
+                              clip["PayloadVersion"]), (True, True, True, True, 1))
             self.assertEqual(clip["PayloadIdentifier"], ident + ".clip")
             # The same target gives the same identifiers and UUIDs, so adding it again replaces it.
             again, clip2 = self.clip(target, b"other")
