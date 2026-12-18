@@ -909,7 +909,6 @@
  "Go back": "戻る",
  "Reading what Apple signs for this device": "Apple がこのデバイス用に署名する情報を読み取り中",
  "Add to Home Screen": "ホーム画面に追加",
- "A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.": "プロファイルで追加できます。ショートカットは不要です。設定 › プロファイルがダウンロードされました › インストール。",
  "Adding {0} to the Home Screen": "{0}をホーム画面に追加しています",
  "Profile for {0} downloaded": "{0}のプロファイルをダウンロードしました",
  "Couldn't add {0} to the Home Screen": "{0}をホーム画面に追加できませんでした",
@@ -923,8 +922,6 @@
  "{0} with JIT": "JIT付きの{0}",
  "Show the Shortcut": "ショートカットを表示",
  "Hide the Shortcut": "ショートカットを非表示",
- "BariStore waits for the loopback VPN if it is needed.": "必要な場合、BariStore は loopback VPN を待ちます。",
- "BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.": "BariStore と JIT 付きの App は、プロファイルでホーム画面に追加します。「すべて更新」は、{0} の Execute Long Command を使って「ショートカット」App で一度作るショートカットです。",
  "Light": "ライト",
  "Dark": "ダーク",
  "Answers both kinds of request until the app lets go (emulators, LiveContainer).": "Appが手放すまで、両方の種類のリクエストに応答します（エミュレータ、LiveContainer）。",
@@ -934,5 +931,7 @@
  "Apple created no App ID.": "AppleはApp IDを作成しませんでした。",
  "Apple sent no provisioning profile.": "Appleはプロビジョニングプロファイルを送信しませんでした。",
  "Pairing could not start: no port is free.": "ペアリングを開始できませんでした：空いているポートがありません。",
- "BariStore does not know the Apple CA that issued the certificate.": "BariStoreは、この証明書を発行したAppleの認証局を知りません。"
+ "BariStore does not know the Apple CA that issued the certificate.": "BariStoreは、この証明書を発行したAppleの認証局を知りません。",
+ "Optional, recommended": "任意・おすすめ",
+ "Then Settings › Profile Downloaded › Install.": "その後、設定 › プロファイルがダウンロードされました › インストール。"
 }

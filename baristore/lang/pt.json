@@ -972,7 +972,6 @@
  "Go back": "Voltar",
  "Reading what Apple signs for this device": "Lendo o que a Apple assina para este dispositivo",
  "Add to Home Screen": "Adicionar à Tela de Início",
- "A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.": "Um perfil o adiciona, sem atalho: depois Ajustes › Perfil Baixado › Instalar.",
  "Adding {0} to the Home Screen": "Adicionando {0} à Tela de Início",
  "Profile for {0} downloaded": "Perfil de {0} baixado",
  "Couldn't add {0} to the Home Screen": "Não foi possível adicionar {0} à Tela de Início",
@@ -986,8 +985,6 @@
  "{0} with JIT": "{0} com JIT",
  "Show the Shortcut": "Mostrar o atalho",
  "Hide the Shortcut": "Ocultar o atalho",
- "BariStore waits for the loopback VPN if it is needed.": "O BariStore espera pela VPN loopback se for preciso.",
- "BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.": "O BariStore e os apps com JIT vão para o ecrã principal com um perfil. Renovar todos é um atalho, criado uma vez na app Atalhos com o Execute Long Command de {0}.",
  "Light": "Claro",
  "Dark": "Escuro",
  "Answers both kinds of request until the app lets go (emulators, LiveContainer).": "Responde aos dois tipos de pedido até o app se desvincular (emuladores, LiveContainer).",
@@ -997,5 +994,7 @@
  "Apple created no App ID.": "A Apple não criou nenhum App ID.",
  "Apple sent no provisioning profile.": "A Apple não enviou nenhum perfil de provisionamento.",
  "Pairing could not start: no port is free.": "Não foi possível iniciar o pareamento: nenhuma porta está livre.",
- "BariStore does not know the Apple CA that issued the certificate.": "O BariStore não conhece a CA da Apple que emitiu o certificado."
+ "BariStore does not know the Apple CA that issued the certificate.": "O BariStore não conhece a CA da Apple que emitiu o certificado.",
+ "Optional, recommended": "Opcional, recomendado",
+ "Then Settings › Profile Downloaded › Install.": "Depois Ajustes › Perfil Baixado › Instalar."
 }

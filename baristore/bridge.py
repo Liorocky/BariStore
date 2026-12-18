@@ -47,11 +47,6 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
   a-Shell's browser, its navigator bar hidden, is the fallback only where the
   own view cannot be presented (no runtime, a step that fails).
 
-* On iOS 26 the own view may draw the soft scroll-edge effect behind the page's floating tab bar (`edge`): a
-  UIScrollEdgeElementContainerInteraction on a container view over the web view, that no touch reaches, given the
-  scroll view WebKit makes for the tab's scroll box (found among the web view's subviews by its frame). Untested
-  on a device.
-
 Public calls but one (_clear, looked for first): the Objective-C runtime (objc_getClass, sel_registerName,
 objc_msgSend, class_getInstanceVariable, object_getIvar, class_getInstanceMethod, method_getImplementation,
 method_setImplementation), NSInvocation and
@@ -87,17 +82,6 @@ _imp = ctypes.CFUNCTYPE(None, _id, _id, _id, _id)      # scene:openURLContexts: 
 _kept = vars(ctypes).setdefault("_baristore_imps", [])
 _turn = ctypes.CFUNCTYPE(None, ctypes.c_void_p)         # dispatch_sync_f's work function (its context)
 STYLES = {"system": 0, "light": 1, "dark": 2}           # UIUserInterfaceStyle of each theme
-EDGE_TAG = 0x42415249       # the tab bar's edge effect's container in the own view, found again by a later build
-EDGE_CLASS = "UIScrollEdgeElementContainerInteraction"      # iOS 26
-
-
-class _Rect(ctypes.Structure):
-    """CGRect (arm64 returns it in registers: sent as any other prototype)."""
-    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double), ("w", ctypes.c_double), ("h", ctypes.c_double)]
-
-
-class _Size(ctypes.Structure):
-    _fields_ = [("w", ctypes.c_double), ("h", ctypes.c_double)]
 
 
 class Missing(Exception):
@@ -379,8 +363,6 @@ class Bridge:
         self.own = None                 # BariStore's own view (Own)
         self.catch = None               # what catch_links changed in a-Shell (Catch), until put back
         self.catch_lock = threading.Lock()
-        self.edge_stopped = False       # no scroll edge interaction here (iOS before 26): never tried again
-        self.edge_logged = set()        # the kinds of failure of the edge effect that were logged
 
     @classmethod
     def make(cls, own=None):
@@ -813,100 +795,6 @@ class Bridge:
             raise Missing("not an address")
         rt.send(wv, "loadRequest:", rt.send(rt.cls("NSURLRequest"), "requestWithURL:", address, argtypes=[_id]),
                 argtypes=[_id])
-
-    def edge(self, rect, box):
-        """The soft edge behind the page's floating tab bar, as iOS 26 draws one under the status bar (untested on
-        device). `rect`: the tab bar, `box`: the scroll box of the tab's home, [x, y, width, height] in points in
-        the own view; None for either hides it. A view over the page that no touch reaches holds a control at
-        `rect` and a UIScrollEdgeElementContainerInteraction (bottom edge) whose scroll view is the web view's
-        child scroll view of that box. A failure is logged once per kind and the page goes on without it."""
-        if self.rt is None or self.edge_stopped:
-            return
-        with self.lock:
-            own = self.own
-            if own is None:
-                return
-            try:
-                self.rt.cls(EDGE_CLASS)
-            except Missing:
-                self.edge_stopped = True
-                log("bridge: no scroll edge effect on this iOS")
-                return
-            try:
-                self.rt.main(lambda: self._edge_effect(own.vc, own.wv, rect, box))
-            except Exception as e:
-                kind = str(e) if isinstance(e, Missing) else type(e).__name__
-                if kind not in self.edge_logged:
-                    self.edge_logged.add(kind)
-                    log("bridge: no scroll edge effect (%s)" % kind)
-
-    def _edge_effect(self, vc, wv, rect, box):
-        """On the main thread: the container found by its tag (made once), shown over the scroll view of `box`."""
-        rt = self.rt
-        view = rt.send(vc, "view")
-        shell = rt.send(view, "viewWithTag:", EDGE_TAG, argtypes=[_long])
-        scroller = self._edge_scroller(wv, box) if rect and box else None
-        if scroller is None:
-            if shell:
-                rt.send(shell, "setHidden:", True, restype=None, argtypes=[_bool])
-            return
-        if not shell:
-            shell = self._edge_shell(view)
-        control = rt.items(rt.send(shell, "subviews"))[0]
-        rt.send(control, "setFrame:", _Rect(*rect), restype=None, argtypes=[_Rect])
-        rt.send(rt.items(rt.send(shell, "interactions"))[0], "setScrollView:", scroller, restype=None, argtypes=[_id])
-        rt.send(shell, "setHidden:", False, restype=None, argtypes=[_bool])
-
-    def _edge_shell(self, view):
-        """The container over the web view, with its control and interaction; the view keeps them (the references
-        made here are let go), and goes with the own view."""
-        rt = self.rt
-        made = []
-        try:
-            for name in ("UIView", "UIControl", EDGE_CLASS):
-                made.append(rt.send(rt.send(rt.cls(name), "alloc"), "init"))
-            shell, control, interaction = made
-            if not all(made):
-                raise Missing("not made")
-            for item in (shell, control):
-                rt.send(item, "setUserInteractionEnabled:", False, restype=None, argtypes=[_bool])
-            rt.send(shell, "setFrame:", rt.send(view, "bounds", restype=_Rect), restype=None, argtypes=[_Rect])
-            rt.send(shell, "setAutoresizingMask:", 18, restype=None, argtypes=[_ulong])
-            rt.send(shell, "setTag:", EDGE_TAG, restype=None, argtypes=[_long])
-            rt.send(interaction, "setEdge:", 4, restype=None, argtypes=[_ulong])
-            rt.send(shell, "addSubview:", control, restype=None, argtypes=[_id])
-            rt.send(shell, "addInteraction:", interaction, restype=None, argtypes=[_id])
-            rt.send(view, "addSubview:", shell, restype=None, argtypes=[_id])
-            return shell
-        except BaseException:
-            if made and made[0]:
-                rt.send(made[0], "removeFromSuperview", restype=None)
-            raise
-        finally:
-            for item in made:
-                if item:
-                    rt.send(item, "release", restype=None)
-
-    def _edge_scroller(self, wv, box):
-        """The shown, vertically scrolling UIScrollView inside the web view (not its own) whose frame is `box`
-        (within 2 points, in the web view's coordinates): the frontmost; None when there is none."""
-        rt = self.rt
-        own = rt.send(wv, "scrollView")
-        found = []
-
-        def walk(parent):
-            for sub in rt.items(rt.send(parent, "subviews")):
-                if rt.send(sub, "isHidden", restype=_bool) or rt.send(sub, "alpha", restype=ctypes.c_double) <= 0:
-                    continue
-                if sub != own and rt.kind_of(sub, "UIScrollView"):
-                    bounds = rt.send(sub, "bounds", restype=_Rect)
-                    size = rt.send(sub, "contentSize", restype=_Size)
-                    at = rt.send(sub, "convertRect:toView:", bounds, wv, restype=_Rect, argtypes=[_Rect, _id])
-                    if size.h > bounds.h + 1 and all(abs(a - b) <= 2 for a, b in zip((at.x, at.y, at.w, at.h), box)):
-                        found.append(sub)
-                walk(sub)
-        walk(wv)
-        return found[-1] if found else None
 
     def look(self, theme):
         """BariStore's own view in the theme (Appearance): its colours, and the status bar's, follow."""

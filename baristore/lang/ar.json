@@ -1016,7 +1016,6 @@
  "Go back": "رجوع",
  "Reading what Apple signs for this device": "جارٍ قراءة ما توقّعه Apple لهذا الجهاز",
  "Add to Home Screen": "إضافة إلى الشاشة الرئيسية",
- "A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.": "يضيفه ملف تعريف، دون اختصار: ثم الإعدادات › تم تنزيل الملف الشخصي › تثبيت.",
  "Adding {0} to the Home Screen": "جارٍ إضافة ‏{0} إلى الشاشة الرئيسية",
  "Profile for {0} downloaded": "تم تنزيل ملف التعريف الخاص بـ ‏{0}",
  "Couldn't add {0} to the Home Screen": "تعذّرت إضافة ‏{0} إلى الشاشة الرئيسية",
@@ -1030,8 +1029,6 @@
  "{0} with JIT": "‏{0} مع JIT",
  "Show the Shortcut": "إظهار الاختصار",
  "Hide the Shortcut": "إخفاء الاختصار",
- "BariStore waits for the loopback VPN if it is needed.": "ينتظر BariStore شبكة loopback VPN عند الحاجة.",
- "BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.": "يُضاف BariStore والتطبيقات ذات JIT إلى الشاشة الرئيسية بملف تعريف. أما تجديد الكل فهو اختصار يُنشأ مرة واحدة في تطبيق الاختصارات باستخدام Execute Long Command في {0}.",
  "Light": "فاتح",
  "Dark": "داكن",
  "Answers both kinds of request until the app lets go (emulators, LiveContainer).": "يردّ على نوعَي الطلبات حتى يتخلّى التطبيق (المحاكيات، LiveContainer).",
@@ -1041,5 +1038,7 @@
  "Apple created no App ID.": "لم تنشئ Apple أي App ID.",
  "Apple sent no provisioning profile.": "لم ترسل Apple أي ملف تعريف تزويد.",
  "Pairing could not start: no port is free.": "تعذّر بدء الإقران: لا يوجد منفذ متاح.",
- "BariStore does not know the Apple CA that issued the certificate.": "لا يعرف BariStore مرجع شهادات Apple الذي أصدر الشهادة."
+ "BariStore does not know the Apple CA that issued the certificate.": "لا يعرف BariStore مرجع شهادات Apple الذي أصدر الشهادة.",
+ "Optional, recommended": "اختياري، ويُوصى به",
+ "Then Settings › Profile Downloaded › Install.": "ثم الإعدادات › تم تنزيل الملف الشخصي › تثبيت."
 }

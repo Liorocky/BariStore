@@ -540,14 +540,6 @@ def _int(r, k):
     return v if isinstance(v, int) and not isinstance(v, bool) else 0
 
 
-def _frame(r, k):
-    """A [x, y, width, height] of finite numbers, else None."""
-    v = r.get(k)
-    ok = isinstance(v, list) and len(v) == 4 and all(
-        isinstance(n, (int, float)) and not isinstance(n, bool) and abs(n) < 1e6 for n in v)
-    return [float(n) for n in v] if ok else None
-
-
 def _reuse(app, r):
     """The install sheet's App ID choice: one picked from the list, or a
     custom one typed (checked, the team appended)."""
@@ -564,7 +556,7 @@ def _options(r):
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
 # "task: start" line says it.
 QUIET = frozenset((
-    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "edge", "app_ids",
+    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
@@ -879,11 +871,6 @@ def action(app, r, web):
         if name == "bridge_bar":
             # The page's size changed: SwiftUI may have shown the navigator bar again.
             return ok("hidden" if web.bridge.hide_nav() else "")
-        if name == "edge":
-            # The tab bar's and its tab's scroll box, in points, or null: the soft edge behind the bar (iOS 26).
-            rect, box = _frame(r, "rect"), _frame(r, "box")
-            web.bridge.edge(rect, box if rect else None)
-            return ok()
         if name == "history":
             # The page came anew: a-Shell's history entries before it go (its swipe at the edge of the first, the
             # exit screen's, then goes to the terminal).

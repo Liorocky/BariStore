@@ -217,12 +217,6 @@ class Contents(Anchored):
     def keyboardLayoutGuide(self):
         return self.guide
 
-    def bounds(self):
-        return bridge._Rect(0, 0, 390, 844)
-
-    def viewWithTag_(self, tag):
-        return next((v for v in self.subviews if getattr(v, "tag", None) == tag), None)
-
     def addSubview_(self, view):
         self.subviews.append(view)
 
@@ -234,14 +228,8 @@ class OwnWebView(Made):
     kinds = ("WKWebView",)
 
     def __init__(self, runtime):
-        super().__init__(runtime, loaded=None, reloads=0, blanked=0, children=[], own_scroll=Obj(kinds=()))
+        super().__init__(runtime, loaded=None, reloads=0, blanked=0)
         anchored(self)
-
-    def subviews(self):
-        return self.children
-
-    def scrollView(self):
-        return self.own_scroll
 
     def loadRequest_(self, request):
         self.loaded = request.url.text
@@ -251,66 +239,6 @@ class OwnWebView(Made):
 
     def loadHTMLString_baseURL_(self, text, base):
         self.blanked += 1
-
-
-class Scroller(Obj):
-    """A scroll view inside the web view: its frame in the web view's coordinates, its content's height."""
-    kinds = ("UIScrollView",)
-
-    def __init__(self, frame, content, hidden=False, alpha=1.0, children=()):
-        super().__init__(frame=frame, content=content, hidden=hidden, alpha_=alpha, children=list(children))
-
-    def subviews(self):
-        return self.children
-
-    def isHidden(self):
-        return self.hidden
-
-    def alpha(self):
-        return self.alpha_
-
-    def bounds(self):
-        return bridge._Rect(0, 0, self.frame[2], self.frame[3])
-
-    def contentSize(self):
-        return bridge._Size(self.frame[2], self.content)
-
-    def convertRect_toView_(self, rect, view):
-        return bridge._Rect(*self.frame)
-
-
-class EdgeView(Made):
-    """The container, its control and the interaction the edge effect makes."""
-
-    def __init__(self, runtime):
-        super().__init__(runtime, children=[], interactions_=[], hidden=None, tag=None, frame=None, scroll=None)
-
-    def subviews(self):
-        return self.children
-
-    def interactions(self):
-        return self.interactions_
-
-    def addSubview_(self, view):
-        self.children.append(view)
-
-    def addInteraction_(self, interaction):
-        self.interactions_.append(interaction)
-
-    def setTag_(self, tag):
-        self.tag = tag
-
-    def setFrame_(self, rect):
-        self.frame = (rect.x, rect.y, rect.w, rect.h)
-
-    def setHidden_(self, hidden):
-        self.hidden = hidden
-
-    def setScrollView_(self, scroll):
-        self.scroll = scroll
-
-    def removeFromSuperview(self):
-        self.runtime.events.append("removed")
 
 
 class Controller(Made):
@@ -615,7 +543,7 @@ class BridgeTest(unittest.TestCase):
 
     def test_links_taken_from_a_shells_handler(self):
         got = self.catch()
-        self.assertTrue((self.b.catch is not None))
+        self.assertTrue(self.b.catch is not None)
         self.assertNotEqual(self.rt.method_.imp, ORIGINAL)
         one, two = "ashell://baristore%20open%20app%20a.b", "ashellmini://baristore%20open%20source.aHR0cHM6Ly9hLmIv"
         self.rt.native(context(one), context(two))
@@ -700,7 +628,7 @@ class BridgeTest(unittest.TestCase):
         self.catch()
         self.b.stop()
         self.assertEqual(self.rt.method_.imp, ORIGINAL)
-        self.assertFalse((self.b.catch is not None))
+        self.assertFalse(self.b.catch is not None)
         self.rt.method_.imp = 99
         self.b.stop()                                   # twice: nothing more
         self.assertEqual(self.rt.method_.imp, 99)
@@ -735,7 +663,7 @@ class BridgeTest(unittest.TestCase):
             before = len("\n".join(log_mod.recent()).split("links are not taken from a-Shell's handler")) - 1
             self.assertFalse(self.b.catch_links(lambda link: None, lambda: True), fail)
             after = len("\n".join(log_mod.recent()).split("links are not taken from a-Shell's handler")) - 1
-            self.assertEqual((after - before, self.rt.method_.imp, (self.b.catch is not None)), (1, ORIGINAL, False), fail)
+            self.assertEqual((after - before, self.rt.method_.imp, self.b.catch is not None), (1, ORIGINAL, False), fail)
 
     def test_a_real_callback_runs_from_another_thread(self):
         # What a-Shell's main thread does: call the address as native code, through the prototype.
@@ -805,64 +733,6 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.present(URL, "w1", "dark") is False)     # one at a time
         self.assertTrue(self.b.start(URL))
         self.assertTrue(self.b.state()["on"])
-
-    def edge_runtime(self, present=True):
-        if present:
-            self.rt.classes["UIView"] = self.rt.classes["UIControl"] = self.rt.classes[bridge.EDGE_CLASS] = Obj(
-                alloc=lambda: EdgeView(self.rt))
-        self.assertTrue(self.b.present(URL, "w1", "dark"))
-        return self.b.own.wv, self.b.own.vc.contents
-
-    def test_the_tab_bars_edge_effect_over_the_scroll_view_of_its_box(self):
-        wv, view = self.edge_runtime()
-        box, rect = [0, 0, 390, 800], [12, 750, 366, 56]
-        behind = Scroller((0, 0, 390, 800), 2000)
-        front = Scroller((0, 0, 390, 800), 3000, children=[Scroller((0, 0, 390, 800), 100)])
-        wv.children = [Scroller((0, 0, 390, 800), 1000, hidden=True), Scroller((0, 0, 390, 800), 1000, alpha=0),
-                       Scroller((0, 0, 100, 100), 1000), Scroller((0, 0, 390, 800), 700), behind, front]
-        wv.children[4].children = [Scroller((0, 0, 390, 800), 4000, hidden=True)]
-        self.b.edge(rect, box)
-        shell = view.subviews[-1]
-        control, interaction = shell.children[0], shell.interactions_[0]
-        self.assertEqual((shell.tag, shell.frame, shell.hidden), (bridge.EDGE_TAG, (0, 0, 390, 844), False))
-        self.assertEqual((shell.sent["setUserInteractionEnabled_"], shell.sent["setAutoresizingMask_"]), (False, 18))
-        self.assertEqual((control.frame, control.sent["setUserInteractionEnabled_"]), (tuple(rect), False))
-        self.assertEqual((interaction.scroll, interaction.sent["setEdge_"]), (front, 4))
-        self.assertEqual([m.retained for m in self.rt.made[2:]], [0, 0, 0], "the view keeps them")
-        # Again: the same container, moved; no scroll view of that box, or no bar: hidden.
-        self.b.edge([12, 700, 366, 56], box)
-        self.assertEqual((len(view.subviews), control.frame), (2, (12, 700, 366, 56)))
-        self.b.edge(rect, [0, 0, 390, 700])
-        self.assertTrue(shell.hidden)
-        self.b.edge(rect, box)
-        self.assertFalse(shell.hidden)
-        self.b.edge(None, box)
-        self.assertTrue(shell.hidden)
-        # A later build finds the container by its tag.
-        later = Bridge(self.rt)
-        later.own = self.b.own
-        later.edge(rect, box)
-        self.assertEqual((len(view.subviews), shell.hidden), (2, False))
-
-    def test_no_edge_effect_before_ios_26_or_off_the_own_view(self):
-        self.b.edge([1, 2, 3, 4], [1, 2, 3, 4])             # no own view
-        before = len(log_mod.recent())
-        wv, view = self.edge_runtime(False)
-        self.b.edge([1, 2, 3, 4], [1, 2, 3, 4])
-        self.b.edge([1, 2, 3, 4], [1, 2, 3, 4])
-        self.assertTrue(self.b.edge_stopped)
-        self.assertEqual(view.subviews, [wv])
-        self.assertEqual(sum("no scroll edge effect on" in m for m in log_mod.recent()[before:]), 1)
-
-    def test_a_failing_edge_effect_is_logged_once_and_never_raised(self):
-        wv, view = self.edge_runtime()
-        before = len(log_mod.recent())
-        wv.children = [Scroller((0, 0, 390, 800), 2000)]
-        wv.children[0].convertRect_toView_ = lambda rect, v: 1 / 0
-        for _ in range(3):
-            self.b.edge([12, 750, 366, 56], [0, 0, 390, 800])
-        self.assertEqual(sum("ZeroDivisionError" in m for m in log_mod.recent()[before:]), 1)
-        self.assertFalse(self.b.edge_stopped)
 
     def test_the_window_of_the_command_the_only_one_or_the_one_in_front(self):
         self.assertTrue(self.b.present(URL, "w2", "system"))

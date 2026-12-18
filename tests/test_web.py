@@ -600,9 +600,6 @@ class Web(unittest.TestCase):
                 self.calls.append(("history",))
                 return True
 
-            def edge(self, rect, box):
-                self.calls.append(("edge", rect, box))
-
             def shown(self):
                 return self.terminal_away
 
@@ -618,13 +615,6 @@ class Web(unittest.TestCase):
             self.assertTrue(self.action(action="front")["ok"])
             self.assertEqual(self.action(action="bridge_bar")["message"], "hidden")
             self.assertEqual(b.calls[1:], [("start", web_url), ("bar",)])
-            # The tab bar's edge effect: numbers only; no bar, or numbers that are not four, hides it.
-            before = len(b.calls)
-            self.assertTrue(self.action(action="edge", rect=[1, 2, 3, 4.5], box=[0, 0, 390, 800])["ok"])
-            self.assertTrue(self.action(action="edge", rect=None, box=[0, 0, 390, 800])["ok"])
-            self.assertTrue(self.action(action="edge", rect=[1, 2, "x", 4], box=[1, 2, 3])["ok"])
-            self.assertEqual(b.calls[before:], [("edge", [1.0, 2.0, 3.0, 4.5], [0.0, 0.0, 390.0, 800.0]),
-                                                ("edge", None, None), ("edge", None, None)])
             self.assertEqual(self.action(action="window_shows", window="w1")["message"], "yes")
             self.assertEqual(self.action(action="window_shows", window="w2")["message"], "")
             # BariStore's own view in window w3: that window needs nothing; another is closed for it, after 0.6 s,

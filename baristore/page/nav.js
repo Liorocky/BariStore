@@ -259,7 +259,6 @@ function endSlide() {
   d.then(d.to !== 0);
   if (d.kind === "push" || d.kind === "back") syncLayers();
   pumpPics();
-  edgeSync();
   if (lateRender && !slide) { lateRender = false; render(); }
 }
 
@@ -407,7 +406,6 @@ function showExit() {
   exitOpen = true;
   document.body.classList.add("exiting");
   saveNav();
-  edgeSync();
   renderOverlay();
 }
 function hideExit() {
@@ -657,7 +655,7 @@ function render() {
   draw(cur());
   if (motion === "tab" && !calm.matches) {
     top.classList.remove("tabin"); void top.offsetWidth; top.classList.add("tabin");
-    setTimeout(() => { top.classList.remove("tabin"); edgeSync(); }, 300);
+    setTimeout(() => top.classList.remove("tabin"), 300);
   }
   motion = "";
   document.body.classList.toggle("deep", !setup && stack().length > 1);
@@ -668,7 +666,6 @@ function render() {
   checkTyping();
   checkLink();
   checkAdded();
-  edgeSync();
 }
 /** The floating tab bar (an iPad's sidebar), made once; a redraw moves its lens and its badges only. */
 function makeChrome() {
@@ -695,26 +692,6 @@ function makeChrome() {
   tabs.querySelectorAll("button").forEach((b) => { if (!lensDrag?.moved) b.classList.toggle("on", b.dataset.t === tab); mark(b, "badge"); });
   side.querySelectorAll(".it").forEach((b) => { b.classList.toggle("on", b.dataset.t === tab); mark(b, "n"); });
   placeLens();
-}
-/** The tab bar's edge, for BariStore's own view: where the bar and the shown tab home's scroll box are, so the view
- *  can blur under the bar as iOS does under the status bar. Both are null whenever the bar is not shown (a page over
- *  the home, typing, the sidebar, setup, the exit screen). Sent once the layout has settled (WebKit moves its native
- *  scroll views later) and only when it changed. */
-let edgeSent = "", edgeTimer = 0;
-const rectOf = (el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
-function edgeSync() {
-  if (!S?.bridge?.own) return;
-  clearTimeout(edgeTimer);
-  edgeTimer = setTimeout(() => {
-    const layer = topLayer(), bar = $("#tabs"), sc = layer?.querySelector(":scope > .sc");
-    if (layer?.classList.contains("tabin")) return;      // rising in: edgeSync again as it ends
-    const shown = booted && !closed && !exitOpen && !needsSetup() && stack().length === 1 && !document.body.classList.contains("typing")
-      && bar && !bar.hidden && bar.offsetWidth && sc;
-    const now = JSON.stringify({ rect: shown ? rectOf(bar) : null, box: shown ? rectOf(sc) : null });
-    if (now === edgeSent) return;
-    edgeSent = now;
-    act("edge", JSON.parse(now), false);
-  }, 150);
 }
 /** A tab's title, smaller until it fits on its line beside the buttons. */
 function fitText(el) {
@@ -751,7 +728,6 @@ addEventListener("resize", () => {
   fitText(el); fitBar(el);
   checkTyping();
   bridgeAgain();
-  edgeSync();
 });
 document.fonts?.ready.then(() => { placeLens(); if (S && booted) fitText(topLayer()); });
 // The lens can be held and slid to another tab; a tap still taps its button. Where the bar and its tabs are is
@@ -830,7 +806,6 @@ const typable = (el) => !!el?.matches?.("input:not([type=checkbox]):not([type=ra
 function checkTyping() {
   const a = document.activeElement, typing = typable(a) && a.isConnected;
   document.body.classList.toggle("typing", typing);
-  edgeSync();
   if (!typing) unroom();       // the room a field near the bottom was given (below), gone with its focus
 }
 document.addEventListener("focusin", checkTyping);

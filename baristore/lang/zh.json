@@ -909,7 +909,6 @@
  "Go back": "返回",
  "Reading what Apple signs for this device": "正在读取 Apple 为此设备签名所需的信息",
  "Add to Home Screen": "添加到主屏幕",
- "A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.": "用描述文件添加，无需快捷指令：然后 设置 › 已下载描述文件 › 安装。",
  "Adding {0} to the Home Screen": "正在将 {0} 添加到主屏幕",
  "Profile for {0} downloaded": "已下载 {0} 的描述文件",
  "Couldn't add {0} to the Home Screen": "无法将 {0} 添加到主屏幕",
@@ -923,8 +922,6 @@
  "{0} with JIT": "{0}（带 JIT）",
  "Show the Shortcut": "显示快捷指令",
  "Hide the Shortcut": "隐藏快捷指令",
- "BariStore waits for the loopback VPN if it is needed.": "如有需要，BariStore 会等待 loopback VPN。",
- "BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.": "BariStore 和使用 JIT 的 App 通过描述文件添加到主屏幕。“全部刷新”是一条快捷指令，在“快捷指令”App 中用 {0} 的 Execute Long Command 创建一次即可。",
  "Light": "浅色",
  "Dark": "深色",
  "Answers both kinds of request until the app lets go (emulators, LiveContainer).": "持续响应两种请求，直到 App 释放（模拟器、LiveContainer）。",
@@ -934,5 +931,7 @@
  "Apple created no App ID.": "Apple 未创建 App ID。",
  "Apple sent no provisioning profile.": "Apple 未发送预置描述文件。",
  "Pairing could not start: no port is free.": "无法开始配对：没有空闲端口。",
- "BariStore does not know the Apple CA that issued the certificate.": "BariStore 不认识签发该证书的 Apple 证书颁发机构。"
+ "BariStore does not know the Apple CA that issued the certificate.": "BariStore 不认识签发该证书的 Apple 证书颁发机构。",
+ "Optional, recommended": "可选，推荐",
+ "Then Settings › Profile Downloaded › Install.": "然后：设置 › 已下载描述文件 › 安装。"
 }

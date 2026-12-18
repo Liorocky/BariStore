@@ -191,8 +191,8 @@ VIEWS.shortcuts = (p) => {
   const runLong = (command) => step(`<b>Execute Long Command</b> <span style="white-space:nowrap">(${APP})</span>`, cmd(command));
   // A profile adds the icon with no Shortcut (home.py): its button and note are the card; the Shortcut's steps wait
   // under a disclosure (closed at first, kept in the page's state).
-  const profile = (app, note) => `<button class="btn addhome" data-app="${esc(app)}" onclick="addHome(this.dataset.app)">${ic("plus")}<span>${t("Add to Home Screen")}</span></button>
-    <p class="muted small">${note}</p>`;
+  const profile = (app) => `<button class="btn addhome" data-app="${esc(app)}" onclick="addHome(this.dataset.app)">${ic("plus")}<span>${t("Add to Home Screen")}</span></button>
+    <p class="muted small">${t("Then Settings › Profile Downloaded › Install.")}</p>`;
   const card = (k, title, about, steps, after = "", more = "", lead = "") => {
     const open = !lead || !!p.shown?.[k];
     return `<div class="shortcut" data-sc="${k}"><h3>${title}</h3><p class="muted small">${about}</p>${lead}${!lead ? "" :
@@ -207,17 +207,15 @@ VIEWS.shortcuts = (p) => {
   const jit = pick ? `${vpn()}${run("baristore openjit " + pick.id, "Yes")}`
     : `<li class="plain"><div class="muted small">${t("Install an app first.")}</div></li>`;
   const picker = pick ? `<select class="pick" onchange="cur().app=this.value;render()" aria-label="${t("App")}">${opts(apps)}
-    ${inLc.length ? `<optgroup label="${t("In LiveContainer")}">${opts(inLc)}</optgroup>` : ""}</select>${profile(pick.id,
-      `${t("A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.")} ${t("BariStore waits for the loopback VPN if it is needed.")}`)}` : "";
-  return pageHtml(t("Shortcuts"), `<p class="foot" style="padding-top:0">${t("BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.", APP)}</p>
-    <div class="sctabs" role="tablist" aria-label="${t("Shortcuts")}">${SHORTCUTS.map(([k, label]) =>
+    ${inLc.length ? `<optgroup label="${t("In LiveContainer")}">${opts(inLc)}</optgroup>` : ""}</select>${profile(pick.id)}` : "";
+  return pageHtml(t("Shortcuts"), `<div class="sctabs" role="tablist" aria-label="${t("Shortcuts")}">${SHORTCUTS.map(([k, label]) =>
       `<button role="tab" data-sc="${k}" aria-selected="${(p.card || "home") === k}" onclick="scShow(this.dataset.sc, true)">${t(label)}</button>`).join("")}</div>
     <div class="sccards" onscroll="scScrolled(this)">
     ${card("home", t("BariStore on the Home Screen"), t("Opens the store; while it runs, the running one."),
       `${vpn(t("Optional: then it needs no tap. Set VPN: Connect, Clash Mi."))}${run("baristore", "Yes")}`,
       t("Name it BariStore, then ⓘ › Add to Home Screen."),
       `<div class="scicon"><img src="icon.png" alt="BariStore" width="60" height="60"><span class="muted small">${t("Its icon: touch and hold it, Save to Photos, then choose it in Add to Home Screen.")}</span></div>`,
-      profile("", t("A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.")))}
+      profile(""))}
     ${card("refresh", t("Refresh all"), t("Renews every app for 7 more days, in the background."),
       `${vpn()}${runLong("baristore refresh")}${step(t("Show Notification"), t("With the result of Execute Long Command: BariStore's answer."))}`,
       t("A question only you can answer waits for BariStore's page."))}

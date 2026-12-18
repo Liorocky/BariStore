@@ -972,7 +972,6 @@
  "Go back": "Volver",
  "Reading what Apple signs for this device": "Leyendo lo que Apple firma para este dispositivo",
  "Add to Home Screen": "Agregar a pantalla de inicio",
- "A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.": "Un perfil lo agrega, sin atajo: luego Configuración › Perfil descargado › Instalar.",
  "Adding {0} to the Home Screen": "Agregando {0} a la pantalla de inicio",
  "Profile for {0} downloaded": "Perfil de {0} descargado",
  "Couldn't add {0} to the Home Screen": "No se pudo agregar {0} a la pantalla de inicio",
@@ -986,8 +985,6 @@
  "{0} with JIT": "{0} con JIT",
  "Show the Shortcut": "Mostrar el atajo",
  "Hide the Shortcut": "Ocultar el atajo",
- "BariStore waits for the loopback VPN if it is needed.": "BariStore espera a la VPN loopback si hace falta.",
- "BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.": "BariStore y las apps con JIT van a la pantalla de inicio con un perfil. Renovar todas es un atajo, creado una vez en la app Atajos con Execute Long Command de {0}.",
  "Light": "Claro",
  "Dark": "Oscuro",
  "Answers both kinds of request until the app lets go (emulators, LiveContainer).": "Atiende los dos tipos de solicitud hasta que la app se desvincula (emuladores, LiveContainer).",
@@ -997,5 +994,7 @@
  "Apple created no App ID.": "Apple no creó ningún App ID.",
  "Apple sent no provisioning profile.": "Apple no envió ningún perfil de aprovisionamiento.",
  "Pairing could not start: no port is free.": "No se pudo iniciar el emparejamiento: no hay ningún puerto libre.",
- "BariStore does not know the Apple CA that issued the certificate.": "BariStore no conoce la CA de Apple que emitió el certificado."
+ "BariStore does not know the Apple CA that issued the certificate.": "BariStore no conoce la CA de Apple que emitió el certificado.",
+ "Optional, recommended": "Opcional, recomendado",
+ "Then Settings › Profile Downloaded › Install.": "Luego Configuración › Perfil descargado › Instalar."
 }

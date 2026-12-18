@@ -134,8 +134,8 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   presented full screen over a-Shell's root (`bridge.present`, public API, iPhone and iPad, no setting), pinned
   above the `keyboardLayoutGuide`; a-Shell's browsers that show the page are blanked. The page keeps out of the safe-area sides. a-Shell's browser (bar hidden, as 1.5.0) only where that cannot be (no runtime, a failed step).
   Presented at every start, an update too; closed with the terminal at every end, handed to the next build at an
-  update. The tab bar is at `max(12px, inset - 18px)` (16 pt on a phone): low, not where a home swipe starts;
-  behind it, while it shows, iOS 26's soft scroll edge (`bridge.edge`, untested on device). A field near a page's
+  update. The tab bar is at `max(12px, inset - 20px)` (14 pt on a phone): low, not where a home swipe starts (no
+  scroll edge behind it: alpha.7's showed nothing on the device). A field near a page's
   bottom (`#customid`) gets its scroll and room before the keyboard comes (`nav.js`): WebKit pans the document else.
 - **Options**: no two rows the same colour (M18); Sources yellow, above Pairing; Loopback VPN under Install
   options. Featured's top: Search, News, Add IPA (no Sources button: S12, Sources is in Options).

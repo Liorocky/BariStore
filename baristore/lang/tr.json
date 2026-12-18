@@ -972,7 +972,6 @@
  "Go back": "Geri dön",
  "Reading what Apple signs for this device": "Apple'ın bu aygıt için imzalayacağı bilgiler okunuyor",
  "Add to Home Screen": "Ana Ekrana Ekle",
- "A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.": "Bir profil ekler, kestirme gerekmez: sonra Ayarlar › Profil İndirildi › Yükle.",
  "Adding {0} to the Home Screen": "{0} Ana Ekrana ekleniyor",
  "Profile for {0} downloaded": "{0} profili indirildi",
  "Couldn't add {0} to the Home Screen": "{0} Ana Ekrana eklenemedi",
@@ -986,8 +985,6 @@
  "{0} with JIT": "JIT ile {0}",
  "Show the Shortcut": "Kestirmeyi göster",
  "Hide the Shortcut": "Kestirmeyi gizle",
- "BariStore waits for the loopback VPN if it is needed.": "Gerekirse BariStore loopback VPN'i bekler.",
- "BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.": "BariStore ve JIT'li uygulamalar Ana Ekrana bir profille eklenir. “Tümünü yenile” ise Kestirmeler uygulamasında {0} uygulamasının Execute Long Command eylemiyle bir kez oluşturulan bir kestirmedir.",
  "Light": "Açık",
  "Dark": "Koyu",
  "Answers both kinds of request until the app lets go (emulators, LiveContainer).": "Uygulama bırakana kadar her iki istek türünü de yanıtlar (emülatörler, LiveContainer).",
@@ -997,5 +994,7 @@
  "Apple created no App ID.": "Apple bir App ID oluşturmadı.",
  "Apple sent no provisioning profile.": "Apple bir provisioning profili göndermedi.",
  "Pairing could not start: no port is free.": "Eşleme başlatılamadı: boş bağlantı noktası yok.",
- "BariStore does not know the Apple CA that issued the certificate.": "BariStore, sertifikayı veren Apple sertifika yetkilisini tanımıyor."
+ "BariStore does not know the Apple CA that issued the certificate.": "BariStore, sertifikayı veren Apple sertifika yetkilisini tanımıyor.",
+ "Optional, recommended": "İsteğe bağlı, önerilir",
+ "Then Settings › Profile Downloaded › Install.": "Ardından Ayarlar › Profil İndirildi › Yükle."
 }

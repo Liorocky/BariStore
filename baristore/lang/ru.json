@@ -1014,7 +1014,6 @@
  "Go back": "Назад",
  "Reading what Apple signs for this device": "Чтение того, что Apple подписывает для этого устройства",
  "Add to Home Screen": "На экран «Домой»",
- "A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.": "Профиль добавляет его, без быстрой команды: затем Настройки › Профиль загружен › Установить.",
  "Adding {0} to the Home Screen": "Добавление {0} на экран «Домой»",
  "Profile for {0} downloaded": "Профиль для {0} загружен",
  "Couldn't add {0} to the Home Screen": "Не удалось добавить {0} на экран «Домой»",
@@ -1028,8 +1027,6 @@
  "{0} with JIT": "{0} с JIT",
  "Show the Shortcut": "Показать команду",
  "Hide the Shortcut": "Скрыть команду",
- "BariStore waits for the loopback VPN if it is needed.": "BariStore подождёт loopback VPN, если нужно.",
- "BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.": "BariStore и приложения с JIT попадают на экран «Домой» через профиль. Продлить все — быстрая команда, которую один раз создают в приложении «Команды» с помощью Execute Long Command из {0}.",
  "Light": "Светлая",
  "Dark": "Тёмная",
  "Answers both kinds of request until the app lets go (emulators, LiveContainer).": "Отвечает на оба типа запросов, пока приложение не отпустит (эмуляторы, LiveContainer).",
@@ -1039,5 +1036,7 @@
  "Apple created no App ID.": "Apple не создала App ID.",
  "Apple sent no provisioning profile.": "Apple не прислала профиль обеспечения.",
  "Pairing could not start: no port is free.": "Не удалось начать сопряжение: нет свободного порта.",
- "BariStore does not know the Apple CA that issued the certificate.": "BariStore не знает центр сертификации Apple, выдавший сертификат."
+ "BariStore does not know the Apple CA that issued the certificate.": "BariStore не знает центр сертификации Apple, выдавший сертификат.",
+ "Optional, recommended": "Необязательно, но рекомендуется",
+ "Then Settings › Profile Downloaded › Install.": "Затем Настройки › «Профиль загружен» › «Установить»."
 }

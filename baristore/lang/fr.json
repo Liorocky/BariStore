@@ -972,7 +972,6 @@
  "Go back": "Revenir",
  "Reading what Apple signs for this device": "Lecture de ce qu’Apple signe pour cet appareil",
  "Add to Home Screen": "Sur l’écran d’accueil",
- "A profile adds it, no Shortcut: then Settings › Profile Downloaded › Install.": "Un profil l’ajoute, sans raccourci : puis Réglages › Profil téléchargé › Installer.",
  "Adding {0} to the Home Screen": "Ajout de {0} à l’écran d’accueil",
  "Profile for {0} downloaded": "Profil de {0} téléchargé",
  "Couldn't add {0} to the Home Screen": "Impossible d’ajouter {0} à l’écran d’accueil",
@@ -986,8 +985,6 @@
  "{0} with JIT": "{0} avec JIT",
  "Show the Shortcut": "Afficher le raccourci",
  "Hide the Shortcut": "Masquer le raccourci",
- "BariStore waits for the loopback VPN if it is needed.": "BariStore attend le VPN loopback si besoin.",
- "BariStore and apps with JIT go on the Home Screen with a profile. Refresh all is a Shortcut, made once in the Shortcuts app with {0}'s Execute Long Command.": "BariStore et les apps avec JIT vont sur l'écran d'accueil avec un profil. Tout renouveler est un raccourci, créé une fois dans l'app Raccourcis avec Execute Long Command de {0}.",
  "Light": "Clair",
  "Dark": "Sombre",
  "Answers both kinds of request until the app lets go (emulators, LiveContainer).": "Répond aux deux types de requêtes jusqu’à ce que l’app lâche prise (émulateurs, LiveContainer).",
@@ -997,5 +994,7 @@
  "Apple created no App ID.": "Apple n’a créé aucun App ID.",
  "Apple sent no provisioning profile.": "Apple n’a envoyé aucun profil de provisionnement.",
  "Pairing could not start: no port is free.": "Le jumelage n’a pas pu démarrer : aucun port n’est libre.",
- "BariStore does not know the Apple CA that issued the certificate.": "BariStore ne connaît pas l’autorité de certification Apple qui a émis le certificat."
+ "BariStore does not know the Apple CA that issued the certificate.": "BariStore ne connaît pas l’autorité de certification Apple qui a émis le certificat.",
+ "Optional, recommended": "Facultatif, recommandé",
+ "Then Settings › Profile Downloaded › Install.": "Puis Réglages › Profil téléchargé › Installer."
 }
