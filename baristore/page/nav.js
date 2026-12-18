@@ -256,9 +256,10 @@ function endSlide() {
   tabs.style.opacity = tabs.style.transform = "";
   if (d.kind === "close" || d.kind === "exit") for (const h of document.querySelectorAll("#exit .half")) h.style.transform = "";
   document.body.classList.remove("sliding", "tabslide");
-  d.then(d.to !== 0, d);
+  d.then(d.to !== 0);
   if (d.kind === "push" || d.kind === "back") syncLayers();
   pumpPics();
+  edgeSync();
   if (lateRender && !slide) { lateRender = false; render(); }
 }
 
@@ -406,6 +407,7 @@ function showExit() {
   exitOpen = true;
   document.body.classList.add("exiting");
   saveNav();
+  edgeSync();
   renderOverlay();
 }
 function hideExit() {
@@ -432,12 +434,10 @@ function slideToStore() {
  *  terminal comes back (`bridge.py`). Without it, the exit screen's entry: a-Shell's own swipe at the edge leaves
  *  it for the terminal. */
 async function quitStore() {
-  closed = true;
   const alone = !S?.bridge?.on;
   stopPip();
-  // Opened again later, BariStore starts at Featured.
-  try { for (const k of ["nav", "last", "boot"]) sessionStorage.removeItem(k); } catch (e) {}
-  try { await act("quit"); } catch (e) {}
+  dropKept();          // opened again later, BariStore starts at Featured
+  await act("quit");
   S = null;
   document.body.classList.add("bare", "closed");
   $("#ovl").innerHTML = "";
@@ -536,8 +536,8 @@ addEventListener("popstate", async (e) => {
 /** The pages open are kept for the session: a-Shell loads the page again as it comes back in front, and the user
  *  is where they were, scrolled as they were. Only what names a page is kept (an IPA added, a report written, a
  *  typed password are not). */
-const KEPT = { app: ["key", "v", "from"], category: ["cat"], search: ["q"], sources: ["q"], source: ["url"],
-  srcimport: ["text", "sent", "invalid", "already"], addipa: ["url"], local: ["ipa"], enterprises: [], enterprise: ["p12", "p12Name", "profile", "profileName"], certificate: ["serial"],
+const KEPT = { app: ["key", "v"], category: ["cat"], search: ["q"], sources: ["q"], source: ["url"],
+  srcimport: ["text", "sent", "invalid", "already"], addipa: ["url"], local: ["ipa"], enterprises: [], enterprise: [], certificate: ["serial"],
   updates: [], appids: [], news: [], story: ["id", "src"], newssources: [],
   installed: ["id"], account: [], pairing: [], install: [], appearance: [], language: [], shortcuts: [], help: [], storage: [],
   about: [], certs: [], anisette: [], log: [], home: [], lcapps: [], lcapp: ["id"], scripts: [], loopback: [], donate: [] };
@@ -547,8 +547,6 @@ function saveNav() {
     ...Object.fromEntries(["kind", ...KEPT[p.kind]].map((k) => [k, p[k]])), y: Math.round(p.y || p.restoreY || 0) }));
   try { sessionStorage.setItem("nav", JSON.stringify({ tab, exit: exitOpen, stacks: { [tab]: keep(stacks[tab]) } })); } catch (e) {}
 }
-addEventListener("pagehide", saveNav);
-document.addEventListener("visibilitychange", () => { if (document.hidden) saveNav(); });
 /** After a-Shell's reload: the tab, its pages and where each was scrolled; a page opened anew starts at Featured. */
 function restoreNav() {
   try {
@@ -620,7 +618,7 @@ const TITLES = {
   account: () => t("Apple ID"), pairing: () => t("Pairing"), install: () => t("Install options"), appearance: () => t("Appearance"),
   language: () => t("Language"), shortcuts: () => t("Shortcuts"), help: () => t("Help"), storage: () => t("Storage"), about: () => t("About"),
   newssources: () => t("News sources"), lcapps: () => t("In LiveContainer"), scripts: () => t("JIT scripts"), enterprises: () => t("Certificates"), certs: () => t("Certificates"), anisette: () => t("Anisette server"), log: () => t("Log"), reuse: () => t("Reuse an App ID"),
-  enterprise: () => t("Add a certificate"), certificate: (p) => S.setup.enterprise.find((c) => c.serial === p.serial)?.team_name || t("Certificates"), p12: () => t("Import a certificate"), switchin: () => t("Switching to {0}", APP),
+  enterprise: () => t("Add a certificate"), certificate: (p) => S.setup.enterprise.find((c) => c.serial === p.serial)?.team_name || t("Certificates"), switchin: () => t("Switching to {0}", APP),
   report: (p) => p.type === "bug" ? t("Report a problem") : t("Request or suggestion"),
   loopback: () => t("Loopback VPN"), donate: () => t("Support BariStore"),
 };
@@ -638,10 +636,10 @@ const TAB_ICONS = { featured: "star", apps: "grid" };
 const tabIcon = (k) => TAB_ICONS[k] ? ic(TAB_ICONS[k]) : '<img class="tabimg" src="logo.png" alt="" width="25" height="25">';
 const tabName = (k) => ({ featured: t("Featured"), apps: t("My Apps"), options: t("Options") })[k];
 let booted = false, chromeMade = false, selfChecked = false;
-/** Draws the page open (setup's, or the tab's top page), then the tab bar and what floats over it. A tab's home
- *  comes in rising a little as it fades in (`motion` "tab"); a page slides (above). */
 /** A row dragged or swiped (Sources) is not drawn again under the finger: once let go, the page is. */
 let heldRender = false, lateRender = false;
+/** Draws the page open (setup's, or the tab's top page), then the tab bar and what floats over it. A tab's home
+ *  comes in rising a little as it fades in (`motion` "tab"); a page slides (above). */
 function render() {
   if (!S || !booted || closed) return;
   // Not while a page slides (a finger moving it, or its animation): an app's page asked BariStore for its App IDs and
@@ -659,7 +657,7 @@ function render() {
   draw(cur());
   if (motion === "tab" && !calm.matches) {
     top.classList.remove("tabin"); void top.offsetWidth; top.classList.add("tabin");
-    setTimeout(() => top.classList.remove("tabin"), 300);
+    setTimeout(() => { top.classList.remove("tabin"); edgeSync(); }, 300);
   }
   motion = "";
   document.body.classList.toggle("deep", !setup && stack().length > 1);
@@ -670,6 +668,7 @@ function render() {
   checkTyping();
   checkLink();
   checkAdded();
+  edgeSync();
 }
 /** The floating tab bar (an iPad's sidebar), made once; a redraw moves its lens and its badges only. */
 function makeChrome() {
@@ -696,6 +695,26 @@ function makeChrome() {
   tabs.querySelectorAll("button").forEach((b) => { if (!lensDrag?.moved) b.classList.toggle("on", b.dataset.t === tab); mark(b, "badge"); });
   side.querySelectorAll(".it").forEach((b) => { b.classList.toggle("on", b.dataset.t === tab); mark(b, "n"); });
   placeLens();
+}
+/** The tab bar's edge, for BariStore's own view: where the bar and the shown tab home's scroll box are, so the view
+ *  can blur under the bar as iOS does under the status bar. Both are null whenever the bar is not shown (a page over
+ *  the home, typing, the sidebar, setup, the exit screen). Sent once the layout has settled (WebKit moves its native
+ *  scroll views later) and only when it changed. */
+let edgeSent = "", edgeTimer = 0;
+const rectOf = (el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
+function edgeSync() {
+  if (!S?.bridge?.own) return;
+  clearTimeout(edgeTimer);
+  edgeTimer = setTimeout(() => {
+    const layer = topLayer(), bar = $("#tabs"), sc = layer?.querySelector(":scope > .sc");
+    if (layer?.classList.contains("tabin")) return;      // rising in: edgeSync again as it ends
+    const shown = booted && !closed && !exitOpen && !needsSetup() && stack().length === 1 && !document.body.classList.contains("typing")
+      && bar && !bar.hidden && bar.offsetWidth && sc;
+    const now = JSON.stringify({ rect: shown ? rectOf(bar) : null, box: shown ? rectOf(sc) : null });
+    if (now === edgeSent) return;
+    edgeSent = now;
+    act("edge", JSON.parse(now), false);
+  }, 150);
 }
 /** A tab's title, smaller until it fits on its line beside the buttons. */
 function fitText(el) {
@@ -732,6 +751,7 @@ addEventListener("resize", () => {
   fitText(el); fitBar(el);
   checkTyping();
   bridgeAgain();
+  edgeSync();
 });
 document.fonts?.ready.then(() => { placeLens(); if (S && booted) fitText(topLayer()); });
 // The lens can be held and slid to another tab; a tap still taps its button. Where the bar and its tabs are is
@@ -810,6 +830,7 @@ const typable = (el) => !!el?.matches?.("input:not([type=checkbox]):not([type=ra
 function checkTyping() {
   const a = document.activeElement, typing = typable(a) && a.isConnected;
   document.body.classList.toggle("typing", typing);
+  edgeSync();
   if (!typing) unroom();       // the room a field near the bottom was given (below), gone with its focus
 }
 document.addEventListener("focusin", checkTyping);

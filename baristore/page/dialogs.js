@@ -346,7 +346,7 @@ function viewerHtml(v) {
 function openViewer(i) {
   const p = cur(), a = C.apps.find((x) => x.key === p.key);
   if (!a) return;
-  viewer = { shots: (a.screenshots || []).map((u) => shotUrl(u, 1100)), at: i };
+  viewer = { shots: appShots(a) };
   renderOverlay();
   const strip = $("#strip");
   if (strip) strip.scrollLeft = strip.clientWidth * i * (document.documentElement.dir === "rtl" ? -1 : 1);
@@ -388,7 +388,7 @@ function renderOverlay() {
   el.className = p.cls;
   if (drawn.get(el) !== p.html) morph(el, p.html);
   if (fresh && p.key.startsWith("q")) setTimeout(() => $("#answer")?.focus(), 60);
-  if (fresh && p.cls === "ov") el.addEventListener("click", (e) => { if (e.target === el && alertBox && !alertBox.only && p.key.startsWith("a:")) closeAlert(); });
+  if (fresh && p.cls === "ov") el.addEventListener("click", (e) => { if (e.target === el && alertBox && !alertBox.only && p.key.startsWith("a:")) cancelAlert(); });
   if (fresh && p.cls === "ctx") el.addEventListener("click", (e) => { if (e.target === el) closeMenu(); });
 }
 /** The done square's follow-up: share a file (the square stays: it shows the password), or the next action. */
@@ -403,7 +403,6 @@ function nextStep() {
 async function cancelTask() {
   stopPip();
   await act("cancel");
-  poll();
 }
 function retry() {
   const r = S?.task?.retry;

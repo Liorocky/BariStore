@@ -108,7 +108,7 @@ def local_network_first():
 
 def _ask_local_network(addr):
     from .pairing import mdns
-    question = mdns.header(0, flags=0, questions=1) + mdns.name("_remotepairing._tcp.local") + b"\x00\x0c\x00\x01"
+    question = mdns.question("_remotepairing._tcp.local", mdns.PTR)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.sendto(question, (addr, mdns.PORT))
@@ -252,7 +252,7 @@ def main(argv, restarted=False, kept=None):
         return 0
     if command == "log":
         from . import app, doctor
-        say(doctor.report(app.App(), False))
+        say(doctor.report(app.App(reading=True), False))
         return 0
     if command == "open":
         kept = {} if kept is None else kept
@@ -361,10 +361,9 @@ def open_jit(name, script, there, busy):
 def open_jit_lc(bundle_id, script, there, busy):
     """`baristore openjit lc APP [script]`: an app inside LiveContainer, by its
     identifier, opened with JIT at once (no page, no LiveContainer screen)."""
-    from . import app as app_mod, lcapps
+    from . import app as app_mod
     from .device import jit
-    known = next((a for a in (lcapps.saved() or {"apps": []})["apps"]
-                  if a["bundle_id"].lower() == bundle_id.lower()), None)
+    known = app_mod.saved_lc_app(bundle_id)
     name = known["name"] if known else bundle_id
     failing = app_mod.ended("JIT for %s" % name, False)
     if script is not None and not jit.known(script):

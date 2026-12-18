@@ -2,10 +2,9 @@
 
 Made once in the **Shortcuts** app with a-Shell's **Execute Command** and **Execute Long Command** actions.
 BariStore shows the same steps in Options › Shortcuts, with each command ready to copy.
-BariStore and an app to open with JIT can also go on the Home Screen
-[with a profile](#add-to-the-home-screen-with-a-profile), with no Shortcut.
 
 - [BariStore on the Home Screen](#baristore-on-the-home-screen): one tap opens the store.
+- [Add to the Home Screen with a profile](#add-to-the-home-screen-with-a-profile): the same, or JIT, with no Shortcut.
 - [Refresh all](#refresh-all): renews every app, in the background too.
 - [Refresh by itself](#refresh-by-itself): an automation runs Refresh all for you.
 - [Open an app with JIT](#open-an-app-with-jit): one tap starts an app with JIT.
@@ -45,14 +44,15 @@ Untested on device.
 
 ## Refresh all
 
-Free Apple ID apps last 7 days. This renews them all in one tap and keeps their data.
+Free Apple ID apps last 7 days from signing. This renews them all in one tap and keeps their data.
 
 1. **Connect the loopback VPN** (Set VPN: Connect, Clash Mi)
 2. **Execute Long Command** (a-Shell): `baristore refresh`
 3. **Show Notification**: the result of Execute Long Command.
 
-It answers in one line, in BariStore's language: "All apps are refreshed for 7 more days.", or why not ("Couldn't
-refresh the apps. Not on Wi-Fi. Join Wi-Fi and try again.").
+It answers in one line, in BariStore's language: "3 apps refreshed, valid for 6 days.", with "Not refreshed: X (why)."
+for an app it could not renew, or why not at all ("Couldn't refresh the apps. Not on Wi-Fi. Join Wi-Fi and try
+again."). Apps signed with a certificate need no refresh and are counted apart.
 
 - Refresh needs Wi-Fi with the loopback VPN connected, as installing does. Off Wi-Fi it says so at once.
 - It takes seconds: only the profiles are renewed. An app signed with another certificate is signed and installed

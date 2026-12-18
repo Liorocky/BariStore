@@ -17,7 +17,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402
-from baristore import app as app_mod, home, icons, state, web  # noqa: E402
+from baristore import app as app_mod, home, icons, png as png_mod, state, web  # noqa: E402
 from baristore.app import TaskError  # noqa: E402
 
 try:
@@ -30,6 +30,10 @@ def png(size, colour=(10, 80, 200, 255)):
     out = io.BytesIO()
     Image.new("RGBA", (size, size), colour).save(out, "PNG")
     return out.getvalue()
+
+
+def target(icon, words=("baristore", "open", "jit", "org.d.e")):
+    return home.Target("Dolphin", list(words), "jit.org.d.e", icon)
 
 
 class Profile(unittest.TestCase):
@@ -103,7 +107,8 @@ class Profile(unittest.TestCase):
         self.assertEqual((icons.kind(converted), max(Image.open(io.BytesIO(converted)).size)), ("image/png", 180))
         self.assertIsNone(home.picture(b"not a picture"))
         # BariStore's own icon is 1024 px.
-        self.assertEqual(Image.open(io.BytesIO(home.icon(None, ""))).size, (180, 180))
+        self.assertEqual(Image.open(io.BytesIO(home.icon(None, home.Target("BariStore", ["baristore"], "baristore", "")))).size,
+                         (180, 180))
 
     def test_without_pillow_a_png_is_kept_and_nothing_else(self):
         saved = icons.Image
@@ -114,6 +119,47 @@ class Profile(unittest.TestCase):
         self.assertIsNone(home.picture(b"\xff\xd8\xff" + b"x" * 20))
         self.assertIsNone(home.picture(b"RIFF\x00\x00\x00\x00WEBPxxxx"))
 
+    def test_only_a_jit_icon_has_the_badge(self):
+        self.assertEqual([home.is_jit(target("", words)) for words in
+                          (["baristore"], ["baristore", "open", "jit", "a"], ["baristore", "open", "lcjit", "a"])],
+                         [False, True, True])
+
+    def badge_at(self, side):
+        """Where, in an icon `side` px wide, the badge's circle centre (the bolt's middle), a point of the circle beside
+        the bolt, one of the circle's right side and the far corner are."""
+        k = side / 180
+        unit = 33 * k * 2 * 0.6 / 24
+        centre = (side - 40 * k, 40 * k)
+        return (centre, (centre[0] + (6 - 11.5) * unit, centre[1] + (4 - 12) * unit), (centre[0] + 30 * k, centre[1]),
+                (5 * k, side - 5 * k))
+
+    @unittest.skipIf(Image is None, "Pillow")
+    def test_the_jit_badge_with_pillow(self):
+        navy, white, base = (0x15, 0x33, 0x7F), (255, 255, 255), (10, 80, 200)
+        for source in (1024, 120):          # made 180 px either way: the badge is drawn at the size iOS shows
+            img = Image.open(io.BytesIO(home.picture(png(source), True)))
+            self.assertEqual(img.size, (180, 180))
+            pixels = [img.convert("RGB").getpixel((int(x), int(y))) for x, y in self.badge_at(180)]
+            self.assertEqual(pixels, [navy, white, white, base])
+        self.assertEqual(home.picture(png(120)), png(120))          # not a JIT icon's
+
+    def test_the_jit_badge_without_pillow(self):
+        saved = icons.Image
+        icons.Image = None
+        self.addCleanup(lambda: setattr(icons, "Image", saved))
+        data = png_mod.encode(180, 180, bytes((10, 80, 200)) * 180 * 180)
+        self.assertEqual(home.picture(data), data)
+        width, height, rgb = png_mod.decode(home.picture(data, True))
+        self.assertEqual((width, height), (180, 180))
+        pixels = [tuple(rgb[(int(y) * width + int(x)) * 3:][:3]) for x, y in self.badge_at(180)]
+        self.assertEqual(pixels, [(0x15, 0x33, 0x7F), (255, 255, 255), (255, 255, 255), (10, 80, 200)])
+        for width, height in ((240, 200), (60, 60)):
+            made = home.picture(png_mod.encode(width, height, bytes((10, 80, 200)) * width * height), True)
+            self.assertEqual(png_mod.decode(made)[:2], (180, 180))
+        cut = b"\x89PNG\r\n\x1a\n" + b"x" * 20
+        self.assertEqual(home.picture(cut, True), cut)              # unreadable: as it is, no badge
+        self.assertIsNone(home.picture(b"\xff\xd8\xff" + b"x" * 20, True))
+
     def test_an_apps_icon_comes_through_the_cache(self):
         asked = []
         saved = icons.get
@@ -122,15 +168,15 @@ class Profile(unittest.TestCase):
         saved_image = icons.Image
         icons.Image = None
         self.addCleanup(lambda: setattr(icons, "Image", saved_image))
-        self.assertEqual(home.icon("client", "https://x.example/i.png"), b"\x89PNG\r\n\x1a\nx")
-        self.assertIsNone(home.icon("client", "lc:a.icon.png#1" + "bad"))
+        self.assertEqual(home.icon("client", target("https://x.example/i.png")), b"\x89PNG\r\n\x1a\nx")
+        self.assertIsNone(home.icon("client", target("lc:a.icon.png#1" + "bad")))
         self.assertEqual(asked[0], ("client", "https://x.example/i.png", icons.BIG))
 
         def failing(*args):
             raise ValueError("not an image")
         icons.get = failing
         with self.assertRaises(ValueError):
-            home.icon("client", "https://x.example/i.png")
+            home.icon("client", target("https://x.example/i.png"))
 
 
 class Task(unittest.TestCase):

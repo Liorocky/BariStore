@@ -47,6 +47,11 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
   a-Shell's browser, its navigator bar hidden, is the fallback only where the
   own view cannot be presented (no runtime, a step that fails).
 
+* On iOS 26 the own view may draw the soft scroll-edge effect behind the page's floating tab bar (`edge`): a
+  UIScrollEdgeElementContainerInteraction on a container view over the web view, that no touch reaches, given the
+  scroll view WebKit makes for the tab's scroll box (found among the web view's subviews by its frame). Untested
+  on a device.
+
 Public calls but one (_clear, looked for first): the Objective-C runtime (objc_getClass, sel_registerName,
 objc_msgSend, class_getInstanceVariable, object_getIvar, class_getInstanceMethod, method_getImplementation,
 method_setImplementation), NSInvocation and
@@ -82,6 +87,17 @@ _imp = ctypes.CFUNCTYPE(None, _id, _id, _id, _id)      # scene:openURLContexts: 
 _kept = vars(ctypes).setdefault("_baristore_imps", [])
 _turn = ctypes.CFUNCTYPE(None, ctypes.c_void_p)         # dispatch_sync_f's work function (its context)
 STYLES = {"system": 0, "light": 1, "dark": 2}           # UIUserInterfaceStyle of each theme
+EDGE_TAG = 0x42415249       # the tab bar's edge effect's container in the own view, found again by a later build
+EDGE_CLASS = "UIScrollEdgeElementContainerInteraction"      # iOS 26
+
+
+class _Rect(ctypes.Structure):
+    """CGRect (arm64 returns it in registers: sent as any other prototype)."""
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double), ("w", ctypes.c_double), ("h", ctypes.c_double)]
+
+
+class _Size(ctypes.Structure):
+    _fields_ = [("w", ctypes.c_double), ("h", ctypes.c_double)]
 
 
 class Missing(Exception):
@@ -363,6 +379,8 @@ class Bridge:
         self.own = None                 # BariStore's own view (Own)
         self.catch = None               # what catch_links changed in a-Shell (Catch), until put back
         self.catch_lock = threading.Lock()
+        self.edge_stopped = False       # no scroll edge interaction here (iOS before 26): never tried again
+        self.edge_logged = set()        # the kinds of failure of the edge effect that were logged
 
     @classmethod
     def make(cls, own=None):
@@ -383,13 +401,13 @@ class Bridge:
 
     def state(self):
         """For the page (its `bridge`): whether it holds the page's web views
-        (`own`: BariStore's own), and whether links reach a running BariStore
-        on an iPhone."""
+        (`own`: BariStore's own), and whether the edges are its own swipe."""
         mine = self.own is not None
-        return {"on": self.on, "own": mine,
-                "bar": self.on and (mine or all(v.nav is not None for v in self.views)),
-                "edges": self.on and (mine or all(v.edge_off for v in self.views)),
-                "links": self.catch is not None}
+        return {"on": self.on, "own": mine, "edges": self.on and (mine or all(v.edge_off for v in self.views))}
+
+    def _bar(self):
+        """Whether a-Shell's navigator bar is hidden on every web view held (BariStore's own has none)."""
+        return self.on and (self.own is not None or all(v.nav is not None for v in self.views))
 
     # ------------------------------------------------------------ the web views
     def start(self, page_url):
@@ -400,8 +418,10 @@ class Bridge:
         that fails puts everything back, for good."""
         if self.rt is None:
             return False
+        if self.own is not None:        # a-Shell's browsers were blanked as it came (`present`)
+            return True
         if self.given_up:
-            return self.own is not None
+            return False
         with self.lock:
             self.page_url = page_url
             try:
@@ -415,7 +435,7 @@ class Bridge:
                             view = self._take(wv)
                         self._hide_nav(view)
                 if not self.on:
-                    log("bridge: on%s" % (" (navigator bar hidden)" if self.state()["bar"] else ""))
+                    log("bridge: on%s" % (" (navigator bar hidden)" if self._bar() else ""))
                 self.on = True
                 return True
             except Exception as e:      # a runtime that is not as read: never a crash of BariStore
@@ -429,14 +449,20 @@ class Bridge:
         page: asked on the main thread whether its address is the page's."""
         rt = self.rt
         app = rt.send(rt.cls("UIApplication"), "sharedApplication")
-        shows = rt.send(rt.cls("NSPredicate"), "predicateWithFormat:",
-                        rt.string("URL.absoluteString BEGINSWITH '%s'" % self.page_url), argtypes=[_id])
+        shows = self._shows(self.page_url)
         out = []
         for scene in rt.items(rt.send(app, "connectedScenes")):
             wv = self._browser(scene)
             if wv and rt.on_main(shows, "evaluateWithObject:", [(_id, wv)], ret=_bool):
                 out.append(wv)
         return out
+
+    def _predicate(self, text):
+        return self.rt.send(self.rt.cls("NSPredicate"), "predicateWithFormat:", self.rt.string(text), argtypes=[_id])
+
+    def _shows(self, url):
+        """A predicate that answers whether a web view's address is the page's."""
+        return self._predicate("URL.absoluteString BEGINSWITH '%s'" % url)
 
     def _browser(self, scene):
         delegate = self.rt.send(scene, "delegate")
@@ -464,7 +490,7 @@ class Bridge:
                         self._hide_nav(view)
             except Exception as e:
                 log("bridge: the navigator bar stays (%s)" % e)
-            return self.state()["bar"]
+            return self._bar()
 
     def _hide_nav(self, view):
         """Hides the "a-Shell navigator" bar over `view` (S6); left as it is
@@ -552,8 +578,7 @@ class Bridge:
         with self.lock:
             try:
                 with self.rt.pool():
-                    there = self.rt.send(self.rt.cls("NSPredicate"), "predicateWithFormat:",
-                                         self.rt.string("window != nil"), argtypes=[_id])
+                    there = self._predicate("window != nil")
                     return any(self.rt.on_main(there, "evaluateWithObject:", [(_id, v.web_view)], ret=_bool)
                                for v in self.views)
             except Exception as e:
@@ -573,8 +598,7 @@ class Bridge:
             try:
                 with rt.pool():
                     app = rt.send(rt.cls("UIApplication"), "sharedApplication")
-                    shows = rt.send(rt.cls("NSPredicate"), "predicateWithFormat:",
-                                    rt.string("URL.absoluteString BEGINSWITH '%s'" % page_url), argtypes=[_id])
+                    shows = self._shows(page_url)
                     for scene in rt.items(rt.send(app, "connectedScenes")):
                         if rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier")) != window:
                             continue
@@ -612,7 +636,7 @@ class Bridge:
         with self.lock:
             try:
                 with self.rt.pool():
-                    closed = not keep and self._close_own(True)
+                    closed = not keep and self._close_own()
                     self._undo()
                     if to_terminal and not closed:
                         center = self.rt.send(self.rt.cls("NSNotificationCenter"), "defaultCenter")
@@ -737,19 +761,19 @@ class Bridge:
                     rt.send(made, "release", restype=None)
             raise
 
-    def _close_own(self, terminal):
-        """BariStore's own view closed; with `terminal`, a-Shell's terminal comes back first (its own handler of
-        hideWebView gives it the keyboard and resets its browser's state). Whether there was one."""
+    def _close_own(self):
+        """BariStore's own view closed, a-Shell's terminal coming back first (its own handler of hideWebView gives
+        it the keyboard and resets its browser's state). Whether there was one."""
         own, self.own = self.own, None
         if own is None:
             return False
-        self._close(own, terminal)
+        self._close(own)
         return True
 
-    def _close(self, own, terminal):
+    def _close(self, own):
         try:
-            self.rt.main(lambda: self._dismiss(own.vc, own.wv, terminal), always=True)
-            log("bridge: BariStore's own view closed%s" % (", back to the terminal" if terminal else ""))
+            self.rt.main(lambda: self._dismiss(own.vc, own.wv, True), always=True)
+            log("bridge: BariStore's own view closed, back to the terminal")
         except Exception as e:
             log("bridge: could not close BariStore's own view (%s): a-Shell may need to be closed from the app "
                 "switcher" % e)
@@ -772,7 +796,7 @@ class Bridge:
         if own is None:
             return None
         self.on = False
-        return {"vc": own.vc, "wv": own.wv, "window": own.window, "close": lambda: self._close(own, True)}
+        return {"vc": own.vc, "wv": own.wv, "window": own.window, "close": lambda: self._close(own)}
 
     def load(self, url):
         """The page's address in BariStore's own view (an update's build that serves it on another port)."""
@@ -789,6 +813,100 @@ class Bridge:
             raise Missing("not an address")
         rt.send(wv, "loadRequest:", rt.send(rt.cls("NSURLRequest"), "requestWithURL:", address, argtypes=[_id]),
                 argtypes=[_id])
+
+    def edge(self, rect, box):
+        """The soft edge behind the page's floating tab bar, as iOS 26 draws one under the status bar (untested on
+        device). `rect`: the tab bar, `box`: the scroll box of the tab's home, [x, y, width, height] in points in
+        the own view; None for either hides it. A view over the page that no touch reaches holds a control at
+        `rect` and a UIScrollEdgeElementContainerInteraction (bottom edge) whose scroll view is the web view's
+        child scroll view of that box. A failure is logged once per kind and the page goes on without it."""
+        if self.rt is None or self.edge_stopped:
+            return
+        with self.lock:
+            own = self.own
+            if own is None:
+                return
+            try:
+                self.rt.cls(EDGE_CLASS)
+            except Missing:
+                self.edge_stopped = True
+                log("bridge: no scroll edge effect on this iOS")
+                return
+            try:
+                self.rt.main(lambda: self._edge_effect(own.vc, own.wv, rect, box))
+            except Exception as e:
+                kind = str(e) if isinstance(e, Missing) else type(e).__name__
+                if kind not in self.edge_logged:
+                    self.edge_logged.add(kind)
+                    log("bridge: no scroll edge effect (%s)" % kind)
+
+    def _edge_effect(self, vc, wv, rect, box):
+        """On the main thread: the container found by its tag (made once), shown over the scroll view of `box`."""
+        rt = self.rt
+        view = rt.send(vc, "view")
+        shell = rt.send(view, "viewWithTag:", EDGE_TAG, argtypes=[_long])
+        scroller = self._edge_scroller(wv, box) if rect and box else None
+        if scroller is None:
+            if shell:
+                rt.send(shell, "setHidden:", True, restype=None, argtypes=[_bool])
+            return
+        if not shell:
+            shell = self._edge_shell(view)
+        control = rt.items(rt.send(shell, "subviews"))[0]
+        rt.send(control, "setFrame:", _Rect(*rect), restype=None, argtypes=[_Rect])
+        rt.send(rt.items(rt.send(shell, "interactions"))[0], "setScrollView:", scroller, restype=None, argtypes=[_id])
+        rt.send(shell, "setHidden:", False, restype=None, argtypes=[_bool])
+
+    def _edge_shell(self, view):
+        """The container over the web view, with its control and interaction; the view keeps them (the references
+        made here are let go), and goes with the own view."""
+        rt = self.rt
+        made = []
+        try:
+            for name in ("UIView", "UIControl", EDGE_CLASS):
+                made.append(rt.send(rt.send(rt.cls(name), "alloc"), "init"))
+            shell, control, interaction = made
+            if not all(made):
+                raise Missing("not made")
+            for item in (shell, control):
+                rt.send(item, "setUserInteractionEnabled:", False, restype=None, argtypes=[_bool])
+            rt.send(shell, "setFrame:", rt.send(view, "bounds", restype=_Rect), restype=None, argtypes=[_Rect])
+            rt.send(shell, "setAutoresizingMask:", 18, restype=None, argtypes=[_ulong])
+            rt.send(shell, "setTag:", EDGE_TAG, restype=None, argtypes=[_long])
+            rt.send(interaction, "setEdge:", 4, restype=None, argtypes=[_ulong])
+            rt.send(shell, "addSubview:", control, restype=None, argtypes=[_id])
+            rt.send(shell, "addInteraction:", interaction, restype=None, argtypes=[_id])
+            rt.send(view, "addSubview:", shell, restype=None, argtypes=[_id])
+            return shell
+        except BaseException:
+            if made and made[0]:
+                rt.send(made[0], "removeFromSuperview", restype=None)
+            raise
+        finally:
+            for item in made:
+                if item:
+                    rt.send(item, "release", restype=None)
+
+    def _edge_scroller(self, wv, box):
+        """The shown, vertically scrolling UIScrollView inside the web view (not its own) whose frame is `box`
+        (within 2 points, in the web view's coordinates): the frontmost; None when there is none."""
+        rt = self.rt
+        own = rt.send(wv, "scrollView")
+        found = []
+
+        def walk(parent):
+            for sub in rt.items(rt.send(parent, "subviews")):
+                if rt.send(sub, "isHidden", restype=_bool) or rt.send(sub, "alpha", restype=ctypes.c_double) <= 0:
+                    continue
+                if sub != own and rt.kind_of(sub, "UIScrollView"):
+                    bounds = rt.send(sub, "bounds", restype=_Rect)
+                    size = rt.send(sub, "contentSize", restype=_Size)
+                    at = rt.send(sub, "convertRect:toView:", bounds, wv, restype=_Rect, argtypes=[_Rect, _id])
+                    if size.h > bounds.h + 1 and all(abs(a - b) <= 2 for a, b in zip((at.x, at.y, at.w, at.h), box)):
+                        found.append(sub)
+                walk(sub)
+        walk(wv)
+        return found[-1] if found else None
 
     def look(self, theme):
         """BariStore's own view in the theme (Appearance): its colours, and the status bar's, follow."""
@@ -841,6 +959,7 @@ class Bridge:
                 if ended.is_set():
                     return
                 ended.set()
+            timer.cancel()      # no timer left behind an early end
             try:
                 rt.main(lambda: finish(task), always=True)
             except Exception as e:
@@ -878,8 +997,7 @@ class Bridge:
             try:
                 with rt.pool():
                     app = rt.send(rt.cls("UIApplication"), "sharedApplication")
-                    shows = rt.send(rt.cls("NSPredicate"), "predicateWithFormat:",
-                                    rt.string("URL.absoluteString BEGINSWITH '%s'" % self.page_url), argtypes=[_id])
+                    shows = self._shows(self.page_url)
                     for scene in rt.items(rt.send(app, "connectedScenes")):
                         wv = self._browser(scene)
                         if wv and rt.on_main(shows, "evaluateWithObject:", [(_id, wv)], ret=_bool):
@@ -928,28 +1046,31 @@ class Bridge:
         waits for the main thread it runs on. `stop` puts a-Shell's own
         back first. Whether it is installed; a step that fails leaves
         a-Shell as it is (the link then opens once BariStore quits)."""
-        if self.rt is None or self.catch is not None or self.ipad():
+        if self.rt is None or self.ipad():
             return False
         rt = self.rt
-        try:
-            with rt.pool():
-                app = rt.send(rt.cls("UIApplication"), "sharedApplication")
-                delegates = [rt.send(scene, "delegate") for scene in rt.items(rt.send(app, "connectedScenes"))]
-                delegate = next((d for d in delegates if d), None)
-                if delegate is None:
-                    raise Missing("no scene delegate")
-                method = rt.method(rt.class_of(delegate), "scene:openURLContexts:")
-                if method is None:
-                    raise Missing("no scene:openURLContexts:")
-                original = rt.imp(method)
-                found = queue.Queue()
-                callback, ours = rt.make_imp(self._handler(rt.imp_caller(original), found, wants))
-                _kept.append(callback)
-                rt.set_imp(method, ours)
-            self.catch = Catch(method, original, found)
-        except Exception as e:
-            log("bridge: links are not taken from a-Shell's handler (%s): a link waits until BariStore quits" % e)
-            return False
+        with self.catch_lock:       # `put_back_links` (a quit) may come while the handler is being put in
+            if self.catch is not None:
+                return False
+            try:
+                with rt.pool():
+                    app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+                    delegates = [rt.send(scene, "delegate") for scene in rt.items(rt.send(app, "connectedScenes"))]
+                    delegate = next((d for d in delegates if d), None)
+                    if delegate is None:
+                        raise Missing("no scene delegate")
+                    method = rt.method(rt.class_of(delegate), "scene:openURLContexts:")
+                    if method is None:
+                        raise Missing("no scene:openURLContexts:")
+                    original = rt.imp(method)
+                    found = queue.Queue()
+                    callback, ours = rt.make_imp(self._handler(rt.imp_caller(original), found, wants))
+                    _kept.append(callback)
+                    rt.set_imp(method, ours)
+                self.catch = Catch(method, original, found)
+            except Exception as e:
+                log("bridge: links are not taken from a-Shell's handler (%s): a link waits until BariStore quits" % e)
+                return False
         threading.Thread(target=self._deliver, args=(found, take), daemon=True, name="links").start()
         log("bridge: links reach the running BariStore")
         return True

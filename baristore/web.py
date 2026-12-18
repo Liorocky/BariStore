@@ -20,13 +20,15 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, home, icons, install, links, state, store, switch
+from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, state, store, switch
 from .device import session as session_mod
 from .log import line as log
 from .sign import bundle
 
 HEAD_WAIT = 15      # a request's head must come this soon (browsers open connections ahead of need)
 BODY_WAIT = 60      # an upload that sends nothing for this long has stopped
+# What a web view that drops a request it no longer needs (a poll cut short) makes of a connection.
+DROPPED = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout, TimeoutError)
 PIECE = 4 << 20
 # The photos a report may carry (the page's limit too).
 PHOTOS = 4
@@ -48,8 +50,7 @@ class Server(ThreadingHTTPServer):
         # short when a-Shell goes to the background): no traceback for that.
         import sys
         e = sys.exc_info()[1]
-        if not isinstance(e, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout,
-                              TimeoutError)):
+        if not isinstance(e, DROPPED):
             log("web: %s" % e)
 
 
@@ -105,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout, TimeoutError):
+        except DROPPED:
             pass
 
     def _json(self, value):
@@ -234,7 +235,8 @@ class Handler(BaseHTTPRequestHandler):
             # The page went hidden (a beacon): another app came in front (ashell.open_url);
             # "left": it was left, for a-Shell's terminal or a reload (Web.watch).
             # "quit": the exit screen went hidden (a-Shell's own swipe at its edge, or a-Shell went away).
-            self._body(1 << 10)
+            if self._body(1 << 10) is None:
+                return
             app.hidden_at = time.time()
             if query in ("left", "quit"):
                 self.server.web.left_at = app.hidden_at
@@ -330,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             if done == share.size:
                 share.whole = True
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout, TimeoutError):
+        except DROPPED:
             pass
 
 
@@ -538,6 +540,14 @@ def _int(r, k):
     return v if isinstance(v, int) and not isinstance(v, bool) else 0
 
 
+def _frame(r, k):
+    """A [x, y, width, height] of finite numbers, else None."""
+    v = r.get(k)
+    ok = isinstance(v, list) and len(v) == 4 and all(
+        isinstance(n, (int, float)) and not isinstance(n, bool) and abs(n) < 1e6 for n in v)
+    return [float(n) for n in v] if ok else None
+
+
 def _reuse(app, r):
     """The install sheet's App ID choice: one picked from the list, or a
     custom one typed (checked, the team appended)."""
@@ -554,7 +564,7 @@ def _options(r):
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
 # "task: start" line says it.
 QUIET = frozenset((
-    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
+    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "edge", "app_ids",
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
@@ -742,7 +752,7 @@ def action(app, r, web):
                 return {"ok": False, "message": str(e)}
             return ok()
         if name == "lc_open":
-            if app.open_app("livecontainer://livecontainer-launch?bundle-name=" + install.percent_encode(_s(r, "folder"))):
+            if app.open_app("livecontainer://livecontainer-launch?bundle-name=" + urllib.parse.quote(_s(r, "folder"), safe="")):
                 return ok("opened")
             return {"ok": False, "message": "LiveContainer did not open. Is it installed and trusted (Settings › General › "
                                             "VPN & Device Management)?"}
@@ -869,6 +879,11 @@ def action(app, r, web):
         if name == "bridge_bar":
             # The page's size changed: SwiftUI may have shown the navigator bar again.
             return ok("hidden" if web.bridge.hide_nav() else "")
+        if name == "edge":
+            # The tab bar's and its tab's scroll box, in points, or null: the soft edge behind the bar (iOS 26).
+            rect, box = _frame(r, "rect"), _frame(r, "box")
+            web.bridge.edge(rect, box if rect else None)
+            return ok()
         if name == "history":
             # The page came anew: a-Shell's history entries before it go (its swipe at the edge of the first, the
             # exit screen's, then goes to the terminal).

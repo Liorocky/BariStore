@@ -142,11 +142,11 @@ function readLast() {
     try { navigator.sendBeacon(T + "/api/hidden" + (exitOpen && !closed ? "?quit" : left ? "?left" : "")); } catch (e) {}
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { keepLast(); hidden(); return; }
+    if (document.hidden) { saveNav(); keepLast(); hidden(); return; }
     poll();
     act("front");
   });
-  addEventListener("pagehide", () => { keepLast(); hidden(true); });
+  addEventListener("pagehide", () => { saveNav(); keepLast(); hidden(true); });
   // Setup's first step moves on by itself once the loopback VPN answers.
   setInterval(() => {
     if (S && needsSetup() && !S.setup.paired && S.setup.vpn !== true && !S.task) check();

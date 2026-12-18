@@ -35,7 +35,7 @@ from .log import line as log
 KINDS = {"source": ("url",), "app": ("id",), "sourceapp": ("url", "id"), "ipa": ("url",),
          "certificate": ("url", "url"), "jit": ("id",), "lcjit": ("id",)}
 MOST = 4096
-ID = re.compile(r"^[A-Za-z0-9.-]+$")
+ID = re.compile(r"[A-Za-z0-9.-]+")
 
 
 class LinkError(Exception):
@@ -58,7 +58,7 @@ def url(value):
 
 
 def identifier(value):
-    if not ID.match(value):
+    if not ID.fullmatch(value):
         raise LinkError("This is not an app's identifier: %s." % value[:80])
     return value
 
@@ -66,7 +66,7 @@ def identifier(value):
 def _unbase64(part):
     if len(part) > MOST:
         raise LinkError("This link is too long.")
-    if not part or not re.match(r"^[A-Za-z0-9_-]+$", part):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", part):
         raise LinkError("This link's Base64 is broken.")
     try:
         text = base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode("utf-8")

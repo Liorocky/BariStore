@@ -15,6 +15,7 @@ import os
 import plistlib
 import shlex
 import sys
+import threading
 import time
 import unittest
 import urllib.parse
@@ -320,7 +321,6 @@ class Opened(unittest.TestCase):
         # Opened as BariStore starts: the sources are not read yet (E5).
         self.app.read_once.clear()
         n = self.app.open_link(links.read(["app", "a.b"]))
-        time.sleep(0.3)
         self.assertEqual(self.app.i["link"]["step"], "reading")
         self.show(("https://one.example/s.json", source_doc("One", ("a.b", "AB"))))
         self.app.read_once.set()
@@ -465,7 +465,9 @@ class Opened(unittest.TestCase):
         got = self.ready(["ipa", "https://example.org/a.ipa"])
         self.assertGreater(got["id"], first)
         self.app.read_once.set()
-        time.sleep(0.2)
+        for t in threading.enumerate():
+            if t.name == "link":        # the first one's wait ends: it finds a newer link and makes nothing of its own
+                t.join(10)
         self.assertEqual(self.app.i["link"]["id"], got["id"])
         self.assertIn("link", self.app.snapshot())
         self.assertNotIn("read", self.app.snapshot()["link"] or {})
@@ -477,6 +479,7 @@ class FakeBridge:
     def __init__(self, ipad=False, windows=(), shows=()):
         self.is_ipad, self.shown_in, self.shows_page = ipad, list(windows), set(shows)
         self.moved = []
+        self.moving = threading.Event()
 
     def ipad(self):
         return self.is_ipad
@@ -489,6 +492,7 @@ class FakeBridge:
 
     def to_window(self, show, close):
         self.moved.append((show, close))
+        self.moving.set()
         return True
 
 
@@ -509,7 +513,7 @@ class Running(unittest.TestCase):
         w = self.web(b)
         self.assertEqual(w.take_link(link, "new"), "there")
         self.assertEqual(self.opened, [(link, "")])
-        time.sleep(0.9)
+        self.assertTrue(b.moving.wait(10))
         self.assertEqual(b.moved, [("old", "new")])         # once its command ended
         # No window shows the page (its terminal in front): the link's own window shows it.
         b = FakeBridge(ipad=True)
@@ -519,8 +523,7 @@ class Running(unittest.TestCase):
         b = FakeBridge(ipad=True, windows=["new"], shows=["new"])
         self.assertEqual(self.web(b).take_link(link, "new"), "there")
         self.assertEqual(self.web(FakeBridge()).take_link(link, ""), "there")
-        time.sleep(0.7)
-        self.assertEqual(b.moved, [])
+        self.assertEqual(b.moved, [])           # no other window: nothing is moved
 
 
 if __name__ == "__main__":

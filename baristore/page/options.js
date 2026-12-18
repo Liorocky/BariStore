@@ -3,9 +3,8 @@
 function confirmEnterpriseStop(serial) {
   ask({ title: "Remove the certificate?", message: "BariStore forgets it. Apps it signed stay until its profile expires.",
     ok: "Remove", danger: true, run: async () => {
-      await act("enterprise_stop", { serial });
+      await actShown("enterprise_stop", { serial });
       if (cur().kind === "certificate") goBack();
-      poll();
     } });
 }
 function confirmSignOut() {
@@ -96,14 +95,13 @@ function addExtensionProfile() {
   pickFile(".mobileprovision", async (name, data) => {
     const r = await act("extension_profile", { serial, profile: data });
     if (!r.ok) { toast(r.message, true); return; }
-    poll();
     toast(t("Profile for {0} added.", r.message));
   });
 }
 function removeExtensionProfile(appId) {
   const serial = cur().serial;
   ask({ title: t("Remove the profile for {0}?", appId), message: "Its extension is signed with the certificate's own profile from the next install.",
-    ok: "Remove", danger: true, run: () => act("extension_profile", { serial, remove: appId }).then(poll) });
+    ok: "Remove", danger: true, run: () => actShown("extension_profile", { serial, remove: appId }) });
 }
 VIEWS.pairing = () => {
   const st = S.setup;
@@ -130,7 +128,6 @@ VIEWS.install = () => {
 };
 function setTheme(theme) {
   saveSettings({ theme });
-  applyTheme(theme);
   render();
 }
 VIEWS.appearance = () => {
@@ -168,12 +165,12 @@ VIEWS.scripts = () => {
 function importScript() {
   pickFile(".js,text/javascript,application/javascript", (name, text) => {
     try { new Function(text); } catch (e) { toast(t("That is not a script: {0}", e.message), true); return; }
-    act("script_add", { name, text }).then((r) => { if (r.ok) { toast(t("Script added")); poll(); } else toast(r.message, true); });
+    act("script_add", { name, text }).then((r) => { if (r.ok) toast(t("Script added")); else toast(r.message, true); });
   }, true);
 }
 function removeScript(id, name) {
   ask({ title: t("Delete {0}?", name), message: "Apps that use it go back to Automatic.", ok: "Delete", danger: true,
-    run: () => act("script_remove", { id }).then(() => poll()) });
+    run: () => actShown("script_remove", { id }) });
 }
 
 // ---------------------------------------------------------------- shortcuts
@@ -311,12 +308,12 @@ function pickP12() {
       html: `<p class="ell b">${esc(name)}</p><p class="muted">${t("The password BariStore showed when it exported the file.")}</p>
         <input class="field" id="p12pass" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${t("Password")}">`,
       check: () => { password = ($("#p12pass")?.value || "").trim(); if (!password) toast("Enter the file's password.", true); return !!password; },
-      run: () => act("import_certificate", { base64, password }) });
+      run: () => actShown("import_certificate", { base64, password }) });
   });
 }
 function revokeCert(serial, name) {
   ask({ title: t("Revoke {0}?", name), message: t("Apps signed with it stop opening until they are installed again."), ok: t("Revoke"), danger: true,
-    run: async () => { await act("revoke_certificate", { serial }); } });
+    run: () => actShown("revoke_certificate", { serial }) });
 }
 
 // ---------------------------------------------------------------- help

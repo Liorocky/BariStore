@@ -573,7 +573,7 @@ class Web(unittest.TestCase):
                 return True
 
             def state(self):
-                return {"on": True, "bar": True, "edges": True, "links": False}
+                return {"on": True, "edges": True}
 
             def hide_nav(self):
                 self.calls.append(("bar",))
@@ -600,6 +600,9 @@ class Web(unittest.TestCase):
                 self.calls.append(("history",))
                 return True
 
+            def edge(self, rect, box):
+                self.calls.append(("edge", rect, box))
+
             def shown(self):
                 return self.terminal_away
 
@@ -611,10 +614,17 @@ class Web(unittest.TestCase):
             self.request("GET", "/%s/" % KEY)
             self.assertEqual(b.calls, [("start", web_url)])
             _, data = self.request("GET", "/%s/api/state" % KEY)
-            self.assertEqual(json.loads(data)["bridge"], {"on": True, "bar": True, "edges": True, "links": False})
+            self.assertEqual(json.loads(data)["bridge"], {"on": True, "edges": True})
             self.assertTrue(self.action(action="front")["ok"])
             self.assertEqual(self.action(action="bridge_bar")["message"], "hidden")
             self.assertEqual(b.calls[1:], [("start", web_url), ("bar",)])
+            # The tab bar's edge effect: numbers only; no bar, or numbers that are not four, hides it.
+            before = len(b.calls)
+            self.assertTrue(self.action(action="edge", rect=[1, 2, 3, 4.5], box=[0, 0, 390, 800])["ok"])
+            self.assertTrue(self.action(action="edge", rect=None, box=[0, 0, 390, 800])["ok"])
+            self.assertTrue(self.action(action="edge", rect=[1, 2, "x", 4], box=[1, 2, 3])["ok"])
+            self.assertEqual(b.calls[before:], [("edge", [1.0, 2.0, 3.0, 4.5], [0.0, 0.0, 390.0, 800.0]),
+                                                ("edge", None, None), ("edge", None, None)])
             self.assertEqual(self.action(action="window_shows", window="w1")["message"], "yes")
             self.assertEqual(self.action(action="window_shows", window="w2")["message"], "")
             # BariStore's own view in window w3: that window needs nothing; another is closed for it, after 0.6 s,

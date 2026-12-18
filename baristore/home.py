@@ -16,11 +16,13 @@ import re
 import urllib.parse
 import uuid
 
-from . import ashell, icons, texts
+from . import ashell, icons, png, texts
 
 KIND = "application/x-apple-aspen-config"
 PREFIX = "io.github.barismd.baristore.home"
 SIZE = 180      # a Web Clip's icon, px
+NAVY = (0x15, 0x33, 0x7F)
+BOLT = ((13, 2), (3, 14), (11, 14), (10, 22), (20, 10), (12, 10))       # a lightning bolt in a 24-unit box
 
 
 class Target:
@@ -39,18 +41,81 @@ def address(words):
     return "%s://%s" % (scheme, "%20".join(urllib.parse.quote(w, safe="") for w in words))
 
 
-def picture(data):
-    """A PNG of at most 180 px of a picture (any Pillow reads), or None. Without Pillow (a-Shell mini) a PNG as it
-    is."""
+def is_jit(target):
+    return target.words[2:3] in (["jit"], ["lcjit"])
+
+
+def badge():
+    """The JIT badge of a 180 px icon (a white circle 66 px across, its centre 40 px from the top and right, inside
+    iOS's rounded corner, with a navy bolt in it), as coverage 0-255 of each pixel (supersampled 4x) of the square
+    that holds it: (left, top, width, white, navy)."""
+    cx, cy, r = SIZE - 40, 40, 33
+    unit = r * 2 * 0.6 / 24
+    bolt = [(cx + (x - 11.5) * unit, cy + (y - 12) * unit) for x, y in BOLT]
+    edges = list(zip(bolt, bolt[1:] + bolt[:1]))
+    left, top, n = int(cx - r) - 1, int(cy - r) - 1, int(2 * r) + 3
+    white, navy = bytearray(n * n), bytearray(n * n)
+    for j in range(n):
+        for i in range(n):
+            inside = lit = 0
+            for sy in range(4):
+                y = top + j + (sy + .5) / 4
+                for sx in range(4):
+                    x = left + i + (sx + .5) / 4
+                    inside += (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+                    lit += sum((y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+                               for (x1, y1), (x2, y2) in edges) % 2
+            white[j * n + i], navy[j * n + i] = inside * 255 // 16, lit * 255 // 16
+    return left, top, n, white, navy
+
+
+def badged(img):
+    """A Pillow picture made 180 px square, with the JIT badge on it."""
+    left, top, n, white, navy = badge()
+    img = img.convert("RGBA").resize((SIZE, SIZE), icons.LANCZOS)
+    region = img.crop((left, top, left + n, top + n))
+    for colour, cover in (((255, 255, 255, 255), white), (NAVY + (255,), navy)):
+        region = icons.Image.composite(icons.Image.new("RGBA", (n, n), colour), region,
+                                       icons.Image.frombytes("L", (n, n), bytes(cover)))
+    img.paste(region, (left, top))
+    return img
+
+
+def badged_png(data):
+    """A PNG with the JIT badge, without Pillow (png.py: RGB, a 180 px square); as it is when it cannot be read."""
+    try:
+        width, height, rgb = png.decode(data)
+    except ValueError:
+        return data
+    side, rgb = png.square(width, height, rgb)
+    side, rgb = SIZE, bytearray(png.resized(side, rgb, SIZE) if side != SIZE else rgb)
+    left, top, n, white, navy = badge()
+    for j in range(n):
+        for i in range(n):
+            at = ((top + j) * side + left + i) * 3
+            for colour, cover in (((255, 255, 255), white), (NAVY, navy)):
+                a = cover[j * n + i]
+                for c in range(3):
+                    rgb[at + c] = (colour[c] * a + rgb[at + c] * (255 - a) + 127) // 255
+    return png.encode(side, side, bytes(rgb))
+
+
+def picture(data, jit=False):
+    """A PNG of at most 180 px of a picture (any Pillow reads), or None; `jit`: with the JIT badge (a-Shell's
+    mini, without Pillow: a PNG only, as it is when it cannot be badged)."""
     if icons.Image is None:
-        return data if icons.kind(data) == "image/png" else None
+        if icons.kind(data) != "image/png":
+            return None
+        return badged_png(data) if jit else data
     try:
         img = icons.Image.open(io.BytesIO(data))
         img.load()
         if max(img.size) > SIZE:
             img.thumbnail((SIZE, SIZE), icons.LANCZOS)
-        elif icons.kind(data) == "image/png":
+        elif not jit and icons.kind(data) == "image/png":
             return data
+        if jit:
+            img = badged(img)
         out = io.BytesIO()
         img.save(out, "PNG")
         return out.getvalue()
@@ -58,10 +123,11 @@ def picture(data):
         return None
 
 
-def icon(client, url):
-    """The target's icon as a PNG for the profile ("" url: BariStore's own), or None. Raises ValueError."""
-    data = icons.get(client, url, icons.BIG) if url else pkgutil.get_data(__package__, "icon.png")
-    return picture(data)
+def icon(client, target):
+    """The target's icon as a PNG for the profile (BariStore's own when it has no address; a JIT one with its
+    badge), or None. Raises ValueError."""
+    data = icons.get(client, target.icon, icons.BIG) if target.icon else pkgutil.get_data(__package__, "icon.png")
+    return picture(data, is_jit(target))
 
 
 def file_name(label):

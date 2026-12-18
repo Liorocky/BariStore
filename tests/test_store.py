@@ -333,21 +333,21 @@ class Sources(unittest.TestCase):
         self.assertEqual(store.suggested(listed), [])
         self.assertEqual(store.default_name("https://ios.armsx2.net/apps.json/"), "ARMSX2")
         # BariStore's own is listed first.
-        self.assertEqual([(s["url"], s.get("own")) for s in store.listed()][:2],
+        self.assertEqual([(s["url"], s.get("own")) for s in store.sources()][:2],
                          [(store.OWN, True), (mine[0]["url"], None)])
         # Removed, it stays removed, and is suggested; BariStore's too (owner, 1.4.3).
         store.save_sources([s for s in listed if "LinPad" not in s["url"] and not s.get("own")])
         listed = store.sources()
         self.assertFalse(any("LinPad" in s["url"] or s.get("own") for s in listed))
         self.assertEqual([s["name"] for s in store.suggested(listed)], ["BariStore", "LinPad"])
-        self.assertEqual([s["url"] for s in store.listed()], [s["url"] for s in listed])
+        self.assertEqual([s["url"] for s in store.sources()], [s["url"] for s in listed])
         # Added again by the user, a retired one stays; BariStore's is its own again, first.
         with Fetches(lambda url: doc("Again")):
             store.add(store.RETIRED[0])
             store.add(store.OWN + "/")
         self.assertIn(store.RETIRED[0], [s["url"] for s in store.sources()])
-        self.assertTrue(store.listed()[0]["own"])
-        self.assertEqual(store.listed()[-1]["url"], store.RETIRED[0])
+        self.assertTrue(store.sources()[0]["own"])
+        self.assertEqual(store.sources()[-1]["url"], store.RETIRED[0])
 
     def test_one_identifier_is_one_source(self):
         docs = {
@@ -761,12 +761,12 @@ class MainProfile(unittest.TestCase):
         services.install_profile = lambda session, profile: sent.append(profile)
         self.addCleanup(setattr, services, "install_profile", saved)
         sh = install.Shared(self.cert, [portal.AppId("id", main, "A", {}, 1)], [main])
-        out = install.refresh_profiles(self.portal, self.TEAM, lambda: None, [e], sh, lambda s: None)
+        out = install.install_profiles(lambda: None, install.fetch_profiles(self.portal, self.TEAM, [e], sh, lambda s: None), lambda s: None)
         self.assertEqual(out[0][0], "ok")
         self.assertEqual((self.portal.profiles, len(sent)), ([main], 1))
         # Without it each extension's App ID is wanted: one gone needs the full refresh.
         e.options = install.Options()
-        self.assertEqual(install.refresh_profiles(self.portal, self.TEAM, lambda: None, [e], sh, lambda s: None)[0][0], "full")
+        self.assertEqual(install.install_profiles(lambda: None, install.fetch_profiles(self.portal, self.TEAM, [e], sh, lambda s: None), lambda s: None)[0][0], "full")
 
     def test_asked_when_ios_refuses_it(self):
         main = "com.a." + self.TEAM
@@ -1668,9 +1668,9 @@ class MobileData(NetCase):
         a, calls = self.app, []
         a.device = lambda wait=True, airplane=False, force=False: calls.append(force) or "session"
         self.net["cellular"] = False
-        # Back within the silent wait: nothing is shown.
+        # Connected: nothing is asked of it before Airplane Mode. Back within the silent wait: nothing is shown.
         app_mod.VPN_BACK = 5
-        replies = iter([False, True])
+        replies = iter([True, False, True])
         self.session.looped = lambda wait: next(replies)
         self.assertEqual(self.in_task(a.airplane), "session")
         self.assertEqual(a.i["task"]["wait"], "")
@@ -1690,6 +1690,21 @@ class MobileData(NetCase):
         self.net["vpn"] = True
         t.join(10)
         self.assertEqual(out, ["session"])
+
+    def test_the_loopback_vpn_is_asked_for_before_airplane_mode(self):
+        a, calls = self.app, []
+        a.device = lambda wait=True, airplane=False, force=False: calls.append(force) or "session"
+        self.session.looped = lambda wait: self.net["vpn"]
+        self.net["vpn"] = False
+        out = []
+        t = threading.Thread(target=lambda: out.append(a.airplane()), name="task")
+        t.start()
+        while (a.i["task"] or {}).get("wait") != "vpn":
+            time.sleep(0.005)
+        self.assertEqual(calls, [])
+        self.net.update(vpn=True, cellular=False)
+        t.join(10)
+        self.assertEqual((out, calls), (["session"], [False]))
 
     def test_a_jit_the_page_started_waits_for_the_loopback_vpn(self):
         # The page's button or a Home Screen icon: connect it (Clash Mi), come back, and it goes on. Cancel ends the wait.

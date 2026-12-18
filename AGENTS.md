@@ -134,7 +134,8 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   presented full screen over a-Shell's root (`bridge.present`, public API, iPhone and iPad, no setting), pinned
   above the `keyboardLayoutGuide`; a-Shell's browsers that show the page are blanked. The page keeps out of the safe-area sides. a-Shell's browser (bar hidden, as 1.5.0) only where that cannot be (no runtime, a failed step).
   Presented at every start, an update too; closed with the terminal at every end, handed to the next build at an
-  update. The tab bar is at `max(12px, inset - 18px)` (16 pt, as its sides): low, not where a home swipe starts. A field near a page's
+  update. The tab bar is at `max(12px, inset - 18px)` (16 pt on a phone): low, not where a home swipe starts;
+  behind it, while it shows, iOS 26's soft scroll edge (`bridge.edge`, untested on device). A field near a page's
   bottom (`#customid`) gets its scroll and room before the keyboard comes (`nav.js`): WebKit pans the document else.
 - **Options**: no two rows the same colour (M18); Sources yellow, above Pairing; Loopback VPN under Install
   options. Featured's top: Search, News, Add IPA (no Sources button: S12, Sources is in Options).
@@ -202,11 +203,11 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   line (S31): "3 apps refreshed, valid for 6 days. Not refreshed: X (why)." (`app.Report`, `texts.clauses`);
   a certificate's apps need no refresh and are counted apart (owner). A refresh that stops logs the step it
   stopped at.
-- **Off Wi-Fi** (S27; the owner saw the device answer in Airplane Mode; texts cut short after alpha.2): a task the
+- **Off Wi-Fi** (S27; device-proven in Airplane Mode): a task the
   page started asks once (`App.mobile_data`): "No Wi-Fi. Join Wi-Fi, or continue on mobile data." with Continue
   on mobile data, Try again (Wi-Fi looked for again) and Cancel; the answer holds for follow-ups for 10 minutes.
-  Then Apple and downloads go on mobile data, several apps are signed first (`Ready`), the device's step waits
-  for "Turn on Airplane Mode." (`App.airplane`), a step that needs the internet in Airplane Mode for "Turn off
+  Then Apple and downloads go on mobile data, several apps are signed first (`Ready`), the device's step asks for the
+  loopback VPN if it is off, then "Turn on Airplane Mode." (`App.airplane`), a step that needs the internet in Airplane Mode for "Turn off
   Airplane Mode." (`App.online`), and the answer says Airplane Mode can go off. Each wait (`App.wait_for`) pulses
   and has Check (the interfaces are not believed then), and waits for the loopback VPN, which reconnects after
   Airplane Mode changes. JIT asks the same question; in Airplane Mode it asks nothing (owner: as 1.4.4, which was
@@ -279,10 +280,11 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   5 s, `session.VPN_WAIT`). Refresh all is Execute Long Command `baristore refresh` and Show Notification; Open an
   app with JIT and the Home Screen one are Execute Command with Open the app: Yes. Options › Shortcuts and the
   website show them as buttons over cards that scroll sideways. **Add to Home Screen** (1.5.1, untested on device; setup's
-  last screen, those cards; the Shortcut's steps wait under "Show the Shortcut"; Refresh stays a Shortcut) is a profile
+  last screen, in a box with the logo, and those cards; the Shortcut's steps wait under "Show the Shortcut"; Refresh stays a Shortcut) is a profile
   with a Web Clip to `ashellplus://baristore` (mini: `ashellmini`; both take `ashell`) or the link `baristore open jit|lcjit ID`
   (JIT from the page at once; it waits for the loopback VPN, a command fails: NO_VPN), given to Safari from a share
   while a background task (`bridge.keep_running`) keeps a-Shell on. Full screen, as LiveContainer's: no Safari prompt.
+  A JIT icon is the app's with a navy bolt in a white circle at its top right (`home.badge`).
 
 ## a-Shell (facts we rely on)
 
@@ -335,15 +337,13 @@ pairing is tried three times (owner, 1.5.0: a device restored from another one s
 
 ## 1.5.0
 
-Written anew on 1.4.4 (alpha.1, 2026-12-15; the website's files of b81dff3 taken as they are), released from alpha.4
-(2026-12-16); alpha.2-4 came from the owner's device tests. Beside what is above:
+Written anew on 1.4.4 (2026-12-15; the website's files of b81dff3 kept), released 2026-12-16 from alpha.4, after the
+owner's device tests. Beside what is above:
 
 - No fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are blocked).
 - `hideWebView` takes every window back to its terminal; accepted until a way that closes BariStore's window
   alone is found (S20, M19).
-- The page is plain files, no build step (S18, M12). A store from an earlier alpha moves here by the install line
-  once (S17); this build reads what it knows of another build's files and leaves the rest (M11).
-- The link test page is test's alone (`docs/dev/links.html`, S30, S14).
+- A store from an earlier alpha moves here by the install line once (S17); this build reads what it knows of another build's files and leaves the rest (M11).
 - Issue 59 (pairing files for iOS 26 and older) is later work (S25).
 
 ## History
@@ -351,9 +351,9 @@ Written anew on 1.4.4 (alpha.1, 2026-12-15; the website's files of b81dff3 taken
 - **1.4.4** (2026-12-12): anisette headers from another server when its own does not answer; Apple ending the saved
   sign-in asks for the password (issue 53).
 - **1.4.3**: BariStore's own source in place of GitHub's API; no releases for the old platforms; .bscert export.
-- **1.4.1-1.4.2**: Refresh all as Execute Long Command with progress; Clash Mi's profile; app groups.
+- **1.4.1-1.4.2**: Refresh all as Execute Long Command; Clash Mi's profile; app groups.
 - **1.4.0**: the page made anew; several certificates; Traditional Chinese; news; Update all; JIT scripts imported;
   My Apps › In LiveContainer; LiveContainer2 and 3.
-- **1.3.x**: JIT as StikDebug with TXM; enterprise profiles for one App ID; 32-bit slices and missing .sinf names
-  dropped; keychain groups kept (issue 36); Use main profile (issues 26-28).
+- **1.3.x**: JIT with TXM; enterprise profiles; 32-bit slices and missing .sinf names dropped; keychain groups
+  kept (issue 36); Use main profile.
 - **1.3.0** (2026-12-01): a-Shell became main.
