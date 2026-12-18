@@ -224,7 +224,7 @@ ol.how { margin: 12px 0 0; padding-inline-start: 20px; font-size: 14px; color: v
 ol.how li { margin: 5px 0; }
 
 /* ---------------------------------------------------------------- the tab bar, floating; an iPad's sidebar */
-#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: max(12px, calc(env(safe-area-inset-bottom) - 8px));
+#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: max(12px, calc(env(safe-area-inset-bottom) - 18px));
   width: min(360px, calc(100% - 28px)); height: 62px; padding: 5px; border-radius: 999px; display: flex; background: var(--bar);
   box-shadow: var(--float); touch-action: none; user-select: none; -webkit-user-select: none; }
 #tabs[hidden] { display: none; }

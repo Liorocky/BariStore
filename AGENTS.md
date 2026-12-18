@@ -134,7 +134,7 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   presented full screen over a-Shell's root (`bridge.present`, public API, iPhone and iPad, no setting), pinned
   above the `keyboardLayoutGuide`; a-Shell's browsers that show the page are blanked. The page keeps out of the safe-area sides. a-Shell's browser (bar hidden, as 1.5.0) only where that cannot be (no runtime, a failed step).
   Presented at every start, an update too; closed with the terminal at every end, handed to the next build at an
-  update. The tab bar is at `max(12px, inset - 8px)`: low, not where a home swipe starts. A field near a page's
+  update. The tab bar is at `max(12px, inset - 18px)` (16 pt, as its sides): low, not where a home swipe starts. A field near a page's
   bottom (`#customid`) gets its scroll and room before the keyboard comes (`nav.js`): WebKit pans the document else.
 - **Options**: no two rows the same colour (M18); Sources yellow, above Pairing; Loopback VPN under Install
   options. Featured's top: Search, News, Add IPA (no Sources button: S12, Sources is in Options).
@@ -280,9 +280,9 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   app with JIT and the Home Screen one are Execute Command with Open the app: Yes. Options › Shortcuts and the
   website show them as buttons over cards that scroll sideways. **Add to Home Screen** (1.5.1, untested on device; setup's
   last screen, those cards; the Shortcut's steps wait under "Show the Shortcut"; Refresh stays a Shortcut) is a profile
-  with a Web Clip to `ashell://baristore` or the link `baristore open jit|lcjit ID` (JIT from the page at once; it
-  waits for the loopback VPN, a command fails: NO_VPN), given to Safari from a share while a background task
-  (`bridge.keep_running`) keeps a-Shell on.
+  with a Web Clip to `ashellplus://baristore` (mini: `ashellmini`; both take `ashell`) or the link `baristore open jit|lcjit ID`
+  (JIT from the page at once; it waits for the loopback VPN, a command fails: NO_VPN), given to Safari from a share
+  while a background task (`bridge.keep_running`) keeps a-Shell on. Safari asks at each tap (MDM only).
 
 ## a-Shell (facts we rely on)
 
@@ -336,8 +336,7 @@ pairing is tried three times (owner, 1.5.0: a device restored from another one s
 ## 1.5.0
 
 Written anew on 1.4.4 (alpha.1, 2026-12-15; the website's files of b81dff3 taken as they are), released from alpha.4
-(2026-12-16); alpha.2-4 came from the owner's device tests (their commits say what each changed). Beside what is
-above:
+(2026-12-16); alpha.2-4 came from the owner's device tests. Beside what is above:
 
 - No fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are blocked).
 - `hideWebView` takes every window back to its terminal; accepted until a way that closes BariStore's window
@@ -349,7 +348,6 @@ above:
 
 ## History
 
-- **1.5.0** (2026-12-16): written anew on 1.4.4 (above).
 - **1.4.4** (2026-12-12): anisette headers from another server when its own does not answer; Apple ending the saved
   sign-in asks for the password (issue 53).
 - **1.4.3**: BariStore's own source in place of GitHub's API; no releases for the old platforms; .bscert export.

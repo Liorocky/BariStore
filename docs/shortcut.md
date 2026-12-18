@@ -32,10 +32,12 @@ in **Add to Home Screen**.
 
 Options › Shortcuts › **BariStore on the Home Screen** or **Open an app with JIT** › **Add to Home Screen** (and the
 last screen of setup, for BariStore): BariStore makes a configuration profile with a Web Clip, whose address is
-a-Shell's URL scheme (`ashell://baristore`; for JIT a link, `ashell://baristore%20open%20jit%20APP`, or `lcjit` for
-an app in LiveContainer; `ashellmini` in a-Shell mini), and hands it to Safari. Then **Settings › Profile Downloaded
-› Install**: the icon appears on the Home Screen, and a tap opens BariStore, which starts JIT at once (no question:
-the tap is the ask). If the loopback VPN is not connected, BariStore waits for it: connect it (Clash Mi), come back,
+the URL scheme of the app it runs in (`ashellplus://baristore` in a-Shell; for JIT a link,
+`ashellplus://baristore%20open%20jit%20APP`, or `lcjit` for an app in LiveContainer; `ashellmini` in a-Shell mini:
+both apps take `ashell`, and iOS may open the other one), and hands it to Safari. Then **Settings › Profile
+Downloaded › Install**: the icon appears on the Home Screen. A tap opens Safari, which asks to open a-Shell each time
+(only a profile installed by MDM can name the app that opens it); then BariStore opens, and starts JIT at once (no
+question: the tap is the ask). If the loopback VPN is not connected, BariStore waits for it: connect it (Clash Mi), come back,
 and the app opens; on mobile data it asks for Airplane Mode on and off as any JIT task does. Cancel ends the wait.
 Refresh all and Refresh by itself stay Shortcuts. To remove it, delete
 the icon, or the profile in Settings › General › VPN & Device Management. Adding the same icon again replaces it.

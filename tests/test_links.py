@@ -165,6 +165,10 @@ class FromUrl(unittest.TestCase):
         self.assertIsNone(links.from_url("ashell://baristore%20openjit%20com.a.B-c"))     # a Shortcut's command, not an icon's
         self.assertEqual(links.from_url("ashell://baristore%20open%20jit%20com.a.B-c"), ["jit", "com.a.B-c"])
         self.assertEqual(links.from_url("ashell://baristore%20open%20lcjit%20com.a"), ["lcjit", "com.a"])
+        # home.py names the app it runs in: a-Shell's own scheme and a-Shell mini's (both take ashell).
+        self.assertEqual(links.from_url("ashellplus://baristore"), {"do": "show"})
+        self.assertEqual(links.from_url("ashellplus://baristore%20open%20jit%20com.a"), ["jit", "com.a"])
+        self.assertEqual(links.from_url("ashellmini://baristore%20open%20lcjit%20com.a"), ["lcjit", "com.a"])
 
 
 class Response:

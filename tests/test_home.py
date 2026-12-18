@@ -42,9 +42,9 @@ class Profile(unittest.TestCase):
         return top, top["PayloadContent"][0]
 
     def test_the_address_is_a_shells_url_scheme(self):
-        self.assertEqual(home.address(["baristore"]), "ashell://baristore")
-        self.assertEqual(home.address(["baristore", "open", "jit", "com.a.b-C"]), "ashell://baristore%20open%20jit%20com.a.b-C")
-        self.assertEqual(home.address(["baristore", "open", "lcjit", "com.a.b"]), "ashell://baristore%20open%20lcjit%20com.a.b")
+        self.assertEqual(home.address(["baristore"]), "ashellplus://baristore")
+        self.assertEqual(home.address(["baristore", "open", "jit", "com.a.b-C"]), "ashellplus://baristore%20open%20jit%20com.a.b-C")
+        self.assertEqual(home.address(["baristore", "open", "lcjit", "com.a.b"]), "ashellplus://baristore%20open%20lcjit%20com.a.b")
         os.environ["APPNAME"] = "a-Shell-mini"
         self.assertEqual(home.address(["baristore"]), "ashellmini://baristore")
         self.assertEqual(home.address(["baristore", "open", "lcjit", "x"]), "ashellmini://baristore%20open%20lcjit%20x")
@@ -52,12 +52,12 @@ class Profile(unittest.TestCase):
 
     def test_a_web_clip_for_each_target(self):
         for target, url, name, ident in (
-                (home.Target("BariStore", ["baristore"], "baristore", ""), "ashell://baristore",
+                (home.Target("BariStore", ["baristore"], "baristore", ""), "ashellplus://baristore",
                  "BariStore on the Home Screen", home.PREFIX + ".baristore"),
                 (home.Target("Dolphin", ["baristore", "open", "jit", "org.d.e"], "jit.org.d.e", ""),
-                 "ashell://baristore%20open%20jit%20org.d.e", "Dolphin with JIT", home.PREFIX + ".jit.org.d.e"),
+                 "ashellplus://baristore%20open%20jit%20org.d.e", "Dolphin with JIT", home.PREFIX + ".jit.org.d.e"),
                 (home.Target("Dee", ["baristore", "open", "lcjit", "com.c.d"], "lcjit.com.c.d", ""),
-                 "ashell://baristore%20open%20lcjit%20com.c.d", "Dee with JIT", home.PREFIX + ".lcjit.com.c.d")):
+                 "ashellplus://baristore%20open%20lcjit%20com.c.d", "Dee with JIT", home.PREFIX + ".lcjit.com.c.d")):
             top, clip = self.clip(target)
             self.assertEqual((top["PayloadType"], top["PayloadIdentifier"], top["PayloadDisplayName"]),
                              ("Configuration", ident, name))
@@ -198,7 +198,7 @@ class Task(unittest.TestCase):
         status, kind, body = self.fetched[0]
         self.assertEqual((status, kind), (200, "application/x-apple-aspen-config"))
         clip = plistlib.loads(body)["PayloadContent"][0]
-        self.assertEqual(clip["URL"], "ashell://baristore%20open%20jit%20org.d.e")
+        self.assertEqual(clip["URL"], "ashellplus://baristore%20open%20jit%20org.d.e")
         self.assertIn("Icon", clip)                     # BariStore's own icon, as the target has none
         # Served (and the background task held) SAFARI_AGAIN more once sent: Safari may ask twice.
         self.assertEqual(self.kept, [app_mod.SAFARI_WAIT])

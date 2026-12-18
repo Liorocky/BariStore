@@ -1,8 +1,8 @@
 """BariStore, or an app to open with JIT, on the Home Screen without a
 Shortcut (1.5.1; untested on device): a configuration profile with a Web Clip
 (`com.apple.webClip.managed`, Apple's DeviceManagement "WebClip") whose address
-is a-Shell's URL scheme, which opens a-Shell and runs BariStore's command:
-`ashell://baristore` or a link (links.py), `ashell://baristore%20open%20jit%20<id>`
+is the URL scheme of the app BariStore runs in, which opens it and runs BariStore's command:
+`ashellplus://baristore` or a link (links.py), `ashellplus://baristore%20open%20jit%20<id>`
 (`lcjit` for an app in LiveContainer), which the page answers by starting JIT,
 waiting for the loopback VPN if it is not connected. Safari installs a profile it is given
 as `application/x-apple-aspen-config` (Settings › Profile Downloaded). The
@@ -32,8 +32,10 @@ class Target:
 
 
 def address(words):
-    """The command as a-Shell's URL scheme runs it: the words percent-encoded, joined by %20."""
-    scheme = "ashellmini" if ashell.app_name() == "a-Shell mini" else "ashell"
+    """The command as the app's own URL scheme runs it: the words percent-encoded, joined by %20. Both apps take
+    `ashell` and iOS picks either when both are installed (owner, alpha.4): `ashellplus` is a-Shell's alone,
+    `ashellmini` a-Shell mini's."""
+    scheme = "ashellmini" if ashell.app_name() == "a-Shell mini" else "ashellplus"
     return "%s://%s" % (scheme, "%20".join(urllib.parse.quote(w, safe="") for w in words))
 
 
