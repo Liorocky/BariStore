@@ -291,17 +291,30 @@ def with_updates(d, catalog):
     version (its index), to})."""
     if not d:
         return None
+    by_id = {}
+    for c in catalog:
+        by_id.setdefault(str(c.get("bundle_id", "")).lower(), []).append(c)
     apps = []
     for a in d["apps"]:
         a = dict(a)
-        best = None
-        for c in catalog:
-            if str(c.get("bundle_id", "")).lower() != a["bundle_id"].lower():
-                continue
+        best, choices = None, {}
+        for c in by_id.get(a["bundle_id"].lower(), ()):
             for n, v in enumerate(c.get("versions", [])):
-                if v.get("channel", "") in ("", "stable") and newer(v.get("version"), a["version"]) \
-                        and (best is None or newer(v.get("version"), best["to"])):
-                    best = {"key": c["key"], "version": n, "to": v["version"]}
+                if v.get("channel", "") not in ("", "stable"):
+                    continue
+                name = v.get("app_name") or c.get("name", "")
+                group = (name, v.get("source_url", ""), c["key"])
+                if group in choices and not newer(v.get("version"), choices[group]["to"]):
+                    continue
+                option = {"key": c["key"], "version": n, "to": v["version"]}
+                if v.get("offer"):
+                    option["offer"] = v["offer"]
+                eligible = newer(v.get("version"), a["version"])
+                choices[group] = dict(option, name=name, source=v.get("source", ""), eligible=eligible)
+                if eligible and (best is None or newer(v.get("version"), best["to"])):
+                    best = option
+        if best and len(choices) > 1 and "offer" in best:
+            best["choices"] = list(choices.values())
         a["update"] = best
         apps.append(a)
     return {"apps": apps, "at": d.get("at", 0)}

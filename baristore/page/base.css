@@ -178,8 +178,8 @@ h2.sec .all { margin-inline-start: auto; font-size: 16px; font-weight: 500; colo
 .rowacts { position: absolute; inset: 0; display: flex; justify-content: flex-end; background: var(--bad); visibility: hidden;
   transition: visibility 0s .3s; }
 .swipe.open .rowacts, .swipe.drag .rowacts { visibility: visible; transition: none; }
-.rowacts button { flex: none; width: 88px; display: grid; place-items: center; padding: 0 6px; overflow: hidden; color: #fff;
-  font-size: 15px; font-weight: 600; line-height: 1.15; text-align: center; transition: width .2s var(--ease), padding .2s var(--ease); }
+.rowacts button { flex: none; width: 88px; display: grid; place-items: center; padding: 0; overflow: hidden; color: #fff;
+  font-size: 13px; font-weight: 600; line-height: 1.15; text-align: center; transition: width .2s var(--ease), padding .2s var(--ease); }
 .rowacts .off { background: #FF9500; }
 .rowacts .del { background: var(--bad); }
 .swipe.full .rowacts .off { width: 0; padding: 0; }
