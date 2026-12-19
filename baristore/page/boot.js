@@ -116,7 +116,7 @@ let savedCatalog = null, oversizedCatalog = null, lastSaved = null;
 function keepLast() {
   if (!S || closed) return;
   // Only navigation data. Never serialize one-time codes, export data, passwords or pending links.
-  const safe = { ...S, task: null, question: null, link: null, pairing_code: "", pairing_waiting: false, added: null };
+  const safe = { ...S, lc_links: [], task: null, question: null, link: null, pairing_code: "", pairing_waiting: false, added: null };
   const base = JSON.stringify({ S: safe, lang: [LANG_CODE, LANG] });
   if (lastSaved === base && savedCatalog === C) return;
   try {

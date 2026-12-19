@@ -110,6 +110,33 @@ function drawUnder() {
 }
 
 // ---------------------------------------------------------------- opening and closing pages
+// One short animation per interaction, never per row or per state poll.
+// Keep the final layout interactive throughout. A second tap supersedes the first.
+let sectionMotion;
+function revealSection(el, opening = true) {
+  sectionMotion?.cancel();
+  sectionMotion = null;
+  if (!el?.isConnected || calm.matches || document.hidden || slide || !el.animate) return;
+  const animation = el.animate([
+    { opacity: opening ? .55 : .8, transform: `translateY(${opening ? -5 : 3}px)` },
+    { opacity: 1, transform: "translateY(0)" }
+  ], { duration: opening ? 165 : 120, easing: "cubic-bezier(.2,.75,.25,1)" });
+  sectionMotion = animation;
+  animation.onfinish = animation.oncancel = () => { if (sectionMotion === animation) sectionMotion = null; };
+}
+function toggleSection(button, field) {
+  const p = cur(), group = button.closest(".card") || $(".install-options");
+  p[field] = !p[field];
+  render();
+  revealSection(group?.querySelector(":scope > .open, :scope > .version-list") || group, p[field]);
+}
+function expandText(button, field) {
+  const block = button.closest(".desc");
+  cur()[field] = true;
+  render();
+  revealSection(block);
+}
+
 /** Opens a page over the current one (`p.kind` and what it shows): it slides in over the page it came from. */
 function push(p) {
   finishSlide();

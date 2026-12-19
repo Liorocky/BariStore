@@ -159,8 +159,10 @@ VIEWS.anisette = (p) => {
 /** Automatic is saved at once; Manual shows the servers, and the setting changes with the first pick. */
 async function anisetteMode(mode) {
   const p = cur();
+  const changed = p.mode !== mode;
   p.mode = mode; p.error = "";
   render();
+  if (changed) revealSection(mode === "select" ? $(".seg ~ .card") : $(".seg")?.nextElementSibling);
   if (mode !== "auto" || !S.settings.anisette) return;
   const r = await act("anisette", { url: "" });
   if (r.ok) toast(r.message); else { p.error = r.message; p.errorAt = "mode"; render(); }
@@ -247,7 +249,7 @@ VIEWS.loopback = (p) => {
       ${step(t("Add BariStore's profile to Clash Mi."), `<button class="get" onclick="addClashMiProfile()">${t("Add")}</button>`)}
       ${step(t("Choose it in Clash Mi and connect."))}
     </ol></div>
-    <div class="card manual"><button class="li tap" aria-expanded="${!!p.manual}" onclick="cur().manual = !cur().manual; render()">
+    <div class="card manual"><button class="li tap" aria-expanded="${!!p.manual}" onclick="toggleSection(this,'manual')">
       <span class="grow t">${t("Add manually")}</span>${ic("right", "chev turn" + (p.manual ? " on" : ""))}</button>
       ${p.manual ? `<div class="open"><p>${t("In Clash Mi, Add Profile Link:")}</p>
         <div class="cmd"><code dir="ltr">${esc(S.loopback_profile).replace(/([^/])\/(?=[^/])/g, "$1/<wbr>")}</code><button class="get" onclick="copyText(S.loopback_profile)">${t("Copy")}</button></div>

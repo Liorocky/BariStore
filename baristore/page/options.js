@@ -125,7 +125,7 @@ VIEWS.install = (p) => {
     ${toggleRow("increased_memory", t("Raise memory limit"), details && t("More memory for emulators and LiveContainer, where the device supports it."), set.increased_memory, false, sq("cpu", COLOURS.orange))}
     ${!S.setup.enterprise.length ? "" : toggleRow("keep_id", t("Keep original ID"), details && t("The original ID may be needed for notifications. The App Store copy cannot coexist."), set.keep_id !== false, false, sq("bell", COLOURS.red))}</div>
     <div class="install-info small"><span class="muted grow">${t("Default for new installs.")}</span>
-      <button aria-expanded="${details}" onclick="cur().details = !cur().details; render()">${t("Details")}${ic("down", "chev flip" + (details ? " up" : ""))}</button></div>`);
+      <button aria-expanded="${details}" onclick="toggleSection(this,'details')">${t("Details")}${ic("down", "chev flip" + (details ? " up" : ""))}</button></div>`);
 };
 function setTheme(theme) {
   saveSettings({ theme });
@@ -193,11 +193,11 @@ VIEWS.shortcuts = (p) => {
   const card = (k, title, about, steps, after = "", more = "", lead = "") => {
     const open = !lead || !!p.shown?.[k];
     const expanded = (p.card ?? "home") === k;
-    const head = `<button class="rowopen" aria-expanded="${expanded}" onclick="cur().card=${expanded ? "''" : "'" + k + "'"};render()">
+    const head = `<button class="rowopen" aria-expanded="${expanded}" onclick="toggleShortcut(this)">
       <span class="grow b">${title}</span>${ic("down", "chev flip" + (expanded ? " up" : ""))}</button>`;
     if (!expanded) return `<div class="shortcut" data-sc="${k}">${head}</div>`;
     return `<div class="shortcut" data-sc="${k}">${head}<p class="muted small">${about}</p>${lead}${!lead ? "" :
-      `<button class="disc" aria-expanded="${open}" data-sc="${k}" onclick="scDisclose(this.dataset.sc)"><span class="grow">${open ? t("Hide the Shortcut") : t("Show the Shortcut")}</span>${ic("right", "chev turn" + (open ? " on" : ""))}</button>`}
+      `<button class="disc" aria-expanded="${open}" data-sc="${k}" onclick="scDisclose(this)"><span class="grow">${open ? t("Hide the Shortcut") : t("Show the Shortcut")}</span>${ic("right", "chev turn" + (open ? " on" : ""))}</button>`}
       ${!open ? "" : `<ol class="actions">${steps}</ol>${after ? `<p class="muted small">${after}</p>` : ""}${more}`}</div>`;
   };
   // BariStore's apps, then LiveContainer's ("lc " before their identifier: `baristore openjit lc APP`).
@@ -224,11 +224,19 @@ VIEWS.shortcuts = (p) => {
     ${card("jit", t("Open an app with JIT"), t("Starts the app with JIT at once."), jit, pick ? t("Name it after the app, then ⓘ › Add to Home Screen.") : "", "", picker)}
     </div><div class="btns"><button class="btn sec" onclick="openShortcuts()">${t("Open Shortcuts")}</button></div>`);
 };
+function toggleShortcut(button) {
+  const card = button.closest(".shortcut"), key = card.dataset.sc;
+  const opening = button.getAttribute("aria-expanded") !== "true";
+  cur().card = opening ? key : "";
+  render();
+  revealSection(card, opening);
+}
 /** A card's Shortcut steps, under their disclosure. */
-function scDisclose(k) {
-  const p = cur();
+function scDisclose(button) {
+  const p = cur(), k = button.dataset.sc;
   p.shown = { ...p.shown, [k]: !p.shown?.[k] };
   render();
+  revealSection(button.nextElementSibling || button.closest(".shortcut"), p.shown[k]);
 }
 /** Add to Home Screen (`app`: "" BariStore, "<bundle id>", "lc <bundle id>"): a profile for Safari to install, no Shortcut. */
 function addHome(app) {

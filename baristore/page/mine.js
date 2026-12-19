@@ -32,7 +32,7 @@ VIEWS.home_apps = (p) => {
       ${sq("refresh", COLOURS.green)}<span class="grow t ell">${t("Refresh all")}</span></button>` : "";
   return `<div class="large"><h1>${t("My Apps")}</h1></div>${banner}
     <div class="card apps mine" style="margin-top:12px">${refresh}${batched(list, p, (i) => `<div class="li tap" data-id="${esc(i.bundle_id)}">${mineRow(i)}</div>`)
-      || `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`}${lcOnDevice() ? lcRow() : ""}</div>
+      || `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`}${lcOnDevice() || S.lc_links?.length ? lcRow() : ""}</div>
     ${list.length ? foot(t("Refresh extends the signature.") + " " + t("Touch and hold an app for more.")) : ""}
     ${S.setup.signed_in ? `<div class="card ics" style="margin-top:${list.length ? 14 : 24}px">${navRow("push({kind:'appids'})", sq("idc", COLOURS.teal), t("App IDs"),
       S.app_ids?.list && S.app_ids.free ? t("{0} of {1} left", S.app_ids.left, S.app_ids.max) : "")}</div>` : ""}`;
@@ -77,6 +77,34 @@ function lcUpdate(b) {
  *  room for the version). */
 const lcUpdateBtn = (a, icon) => `<button class="get fill${icon ? " iconbtn" : ""}" data-id="${esc(a.bundle_id)}" data-offer="${esc(a.update.offer)}" data-name="${esc(a.name)}"
   ${icon ? `aria-label="${t("Update")}" onclick="event.stopPropagation();lcUpdate(this)">${ic("refresh")}` : `onclick="lcUpdate(this)">${t("Update")}`}</button>`;
+// Links copied by the user are launch shortcuts, separate from the device scan.
+function addLcLink(label = "", url = "", error = "") {
+  ask({ title: t("Add launch link"), message: error || t("In LiveContainer, hold the app and copy its launch URL."),
+    html: `<input class="field" id="lcurl" dir="ltr" type="url" autocomplete="off" spellcheck="false" autocapitalize="none"
+        placeholder="livecontainer://…" aria-label="LiveContainer URL" value="${esc(url)}">
+      <input class="field" id="lcname" maxlength="80" placeholder="${t("Name (optional)")}" aria-label="${t("Name (optional)")}" value="${esc(label)}">`,
+    ok: "Add", check: () => {
+      label = $("#lcname").value.trim(); url = $("#lcurl").value.trim();
+      if (!url) $("#lcurl").focus();
+      return !!url;
+    },
+    run: async () => {
+      const p = cur(), r = await act("lc_link_add", { url, label });
+      if (!r.ok && cur() === p && !alertBox) addLcLink(label, url, t(r.message));
+    } });
+}
+function removeLcLink(id) {
+  ask({ title: t("Remove link?"), message: t("The app stays in LiveContainer."), danger: true, ok: "Remove",
+    run: () => actShown("lc_link_remove", { id }) });
+}
+function lcLinks() {
+  if (!S.lc_links?.length) return "";
+  return `${lab(t("Saved links"))}<div class="card ics">${S.lc_links.map((entry) => `<div class="li">
+    <button class="rowopen" data-id="${esc(entry.id)}" onclick="actShown('lc_link_open',{id:this.dataset.id},false)">
+      ${sq("link", COLOURS.blue)}<span class="grow ell" dir="auto">${esc(entry.name)}</span></button>
+    <button class="circ" aria-label="${t("Remove")}" data-id="${esc(entry.id)}" onclick="removeLcLink(this.dataset.id)">${ic("x")}</button>
+    </div>`).join("")}</div>`;
+}
 /** While LiveContainer is read, it says so in the list, with a spinner, and nowhere else (owner, 1.4.3: it said so
  *  above the list too). An app with an update has Update beside JIT (owner, 1.4.3: only its page had it). */
 VIEWS.lcapps = (p) => {
@@ -89,11 +117,12 @@ VIEWS.lcapps = (p) => {
         : `<div class="ell muted small">${ver(a.version)}</div>`}</div></button>
       ${a.update ? lcUpdateBtn(a, true) : ""}
       <button class="get" data-id="${esc(a.bundle_id)}" data-name="${esc(a.name)}" onclick="event.stopPropagation();lcJit(this.dataset.id, this.dataset.name)">${ic("bolt")} JIT</button></div>`);
-  const reading = rows ? `<div class="li reading"><span class="spin"></span><div class="grow muted">${t("Reading LiveContainer…")}</div></div>`
+  const reading = rows || S.lc_links?.length ? `<div class="li reading"><span class="spin"></span><div class="grow muted">${t("Reading LiveContainer…")}</div></div>`
     : `<div class="empty"><div style="position:relative;height:40px"><span class="spin"></span></div>${t("Reading LiveContainer…")}</div>`;
-  return pageHtml(t("In LiveContainer"), `${error}
-    <div class="card apps" style="margin-top:${error ? 12 : 0}px">${p.loading ? reading : ""}${rows || (p.loading ? "" : `<div class="empty">${t("No apps in LiveContainer yet.")}</div>`)}</div>
-    ${foot(t("Apps it shares with LiveContainer2 and 3, and its hidden or locked apps, do not show here."))}`);
+  return pageHtml(t("In LiveContainer"), `${lcLinks()}${error}
+    <div class="card apps" style="margin-top:${error || S.lc_links?.length ? 12 : 0}px">${p.loading ? reading : ""}${rows || (p.loading || error || S.lc_links?.length ? "" : `<div class="empty">${t("No apps detected.")}</div>`)}</div>
+    ${foot(t("Add shared apps with +. Saved links open in LiveContainer and are not checked for updates."))}`,
+    `<button class="circ" onclick="addLcLink()" aria-label="${t("Add launch link")}">${ic("plus")}</button>`);
 };
 /** A row of an app's details: what it is, then its value. */
 const line = (k, v) => `<div class="li"><div class="grow muted">${k}</div><div class="small" style="max-width:62%;word-break:break-all;text-align:end">${v}</div></div>`;

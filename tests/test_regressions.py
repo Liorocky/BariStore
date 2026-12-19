@@ -31,6 +31,56 @@ class Changes(unittest.TestCase):
         store.save_sources([])
         self.app = app.App(reading=True)
 
+    def test_lc_link_is_not_an_installation(self):
+        raw = "livecontainer://livecontainer-launch?bundle-name=Demo +.app&container-folder-name=Work"
+        self.assertTrue(web.action(self.app, dict(action="lc_link_add", url=raw, label="Demo"), None)["ok"])
+        snapshot = self.app.snapshot()
+        link, = snapshot["lc_links"]
+        self.assertEqual(set(link), {"id", "name"})
+        self.assertEqual(link["name"], "Demo")
+        self.assertIsNone(snapshot["lc_apps"])
+        with patch.object(self.app, "open_app", return_value=True) as launch:
+            self.assertTrue(web.action(self.app, dict(action="lc_link_open", id=link["id"]), None)["ok"])
+            launch.assert_called_once_with(raw.replace(" +", "%20%2B"))
+            self.assertTrue(web.action(self.app, dict(action="lc_link_remove", id=link["id"]), None)["ok"])
+            self.assertFalse(web.action(self.app, dict(action="lc_link_open", id=link["id"]), None)["ok"])
+            launch.assert_called_once()
+        self.assertEqual(lcapps.bookmarks(), [])
+
+    def test_lc_link_containers_deduplication_and_reset(self):
+        base = "livecontainer://livecontainer-launch?bundle-name=A.app"
+        lcapps.add_bookmark(base, "")
+        self.assertEqual(lcapps.bookmarks()[0]["name"], "A")
+        lcapps.add_bookmark(base, "Personal")
+        lcapps.add_bookmark(base.replace("=A", "=%41"), "")
+        lcapps.add_bookmark(base + "&container-folder-name=2", "Work")
+        self.assertCountEqual([i["name"] for i in lcapps.bookmarks()], ["Personal", "Work"])
+        self.app.reset()
+        self.assertEqual(lcapps.bookmarks(), [])
+
+    def test_lc_link_rejects_unrelated_actions_and_paths(self):
+        prefix = "livecontainer://livecontainer-launch?bundle-name="
+        for url in ["", "https://example.org", "livecontainer://install?bundle-name=A.app",
+                    prefix + "Demo", prefix + "A.app&jit=true", prefix + "A.app&open-url=example",
+                    prefix + "A.app&bundle-name=B.app", prefix + "A.app#x", prefix + "%FF.app",
+                    prefix + "../A.app", prefix + "%2Ftmp.app", prefix + "A.app&container-folder-name=..",
+                    prefix + "A.app&container-folder-name=%252f", prefix + "A.app%26x.app"]:
+            with self.subTest(url=url):
+                self.assertFalse(web.action(self.app, dict(action="lc_link_add", url=url), None)["ok"])
+        self.assertEqual(lcapps.bookmarks(), [])
+
+    def test_lc_link_rechecked_at_launch(self):
+        link = "livecontainer://livecontainer-launch?bundle-name=A.app"
+        lcapps.add_bookmark(link, "")
+        key = lcapps.bookmarks()[0]["id"]
+        path = Path(state.path("lc-links.json"))
+        path.write_text(path.read_text().replace("A.app", "B.app"))
+        with self.assertRaises(ValueError):
+            lcapps.bookmark_url(key)
+        path.write_text('{"%s":null}' % key)
+        lcapps.add_bookmark(link, "Demo")
+        self.assertEqual(lcapps.bookmark_url(key), link)
+
     def test_offer_replaced_at_same_index(self):
         store.add(URL, read=source())
         store.add(URL + "B", read=source("B", URL + "B"))

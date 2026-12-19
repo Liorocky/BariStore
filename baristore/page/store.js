@@ -13,10 +13,9 @@ function matches(a, q) {
     .some((x) => (x || "").toLowerCase().includes(q));
 }
 /** BariStore's installs of a store app: from its own catalog entry, or added by hand with its identifier. */
-function copiesOf(a) {
-  return (S.installed || []).filter((i) => i.store_key ? i.store_key === a.key : i.original_id === a.bundle_id);
-}
-function isInstalled(a) { return copiesOf(a).length > 0; }
+function copyOf(i, a) { return i.store_key ? i.store_key === a.key : i.original_id === a.bundle_id; }
+function copiesOf(a) { return (S.installed || []).filter((i) => copyOf(i, a)); }
+function isInstalled(a) { return (S.installed || []).some((i) => copyOf(i, a)); }
 /** One line about the app: its subtitle, else its description's first sentence. */
 function shortText(a) {
   if (a.subtitle) return tr(a.subtitle);
@@ -112,8 +111,17 @@ function heroDots(el) {
 function statusFilter(p) {
   return `<div class="chiprow">${[t("All"), t("Not installed"), t("Installed")].map((title, i) => {
     const active = (p.filter || 0) === i;
-    return `<button class="${active ? "on" : ""}" aria-pressed="${active}" onclick="cur().filter=${i};cur().shown=BATCH;render()">${title}</button>`;
+    return `<button class="${active ? "on" : ""}" aria-pressed="${active}" onclick="setStatusFilter(${i})">${title}</button>`;
   }).join("")}</div>`;
+}
+function setStatusFilter(filter) {
+  const p = cur();
+  if ((p.filter || 0) === filter) return;
+  p.filter = filter;
+  p.shown = BATCH;
+  if (p.kind === "search") morph($("#results"), searchResults(p));
+  else render();
+  revealSection($(".chiprow"));
 }
 const filteredApps = (p) => p.filter ? C.apps.filter((a) => isInstalled(a) === (p.filter === 2)) : C.apps;
 VIEWS.category = (p) => {
@@ -122,21 +130,24 @@ VIEWS.category = (p) => {
     <div class="card" style="margin-top:12px">${list.length ? batched(list, p, (a) => lockup(a)) : `<div class="empty">${t("No apps.")}</div>`}</div>`);
 };
 /** Search: every app, those installed too. */
-OPEN.search = (p) => { p.q = p.q || ""; if (booted) setTimeout(() => $("#q")?.focus(), 380); };
+OPEN.search = (p) => { p.q = p.q || ""; if (booted) setTimeout(() => { if (cur() === p) $("#q")?.focus(); }, 380); };
 function searchResults(p) {
   const q = (p.q || "").trim();
-  if (!q && !p.filter) return `<div class="empty">${t("Search by name, developer or identifier.")}</div>`;
+  if (!q) return `<div class="empty">${t("Search by name, developer or identifier.")}</div>`;
   const list = filteredApps(p).filter((a) => matches(a, q)).sort((a, b) => a.name.localeCompare(b.name));
-  return list.length ? `<div class="card">${batched(list, p, (a) => lockup(a))}</div>` : `<div class="empty">${t("No apps match.")}<div class="btns"><button class="btn sec" onclick="push({kind:'sources'})">${t("Add a source")}</button></div></div>`;
+  return statusFilter(p) + (list.length ? `<div class="card">${batched(list, p, (a) => lockup(a))}</div>` : `<div class="empty">${t("No apps match.")}<div class="btns"><button class="btn sec" onclick="push({kind:'sources'})">${t("Add a source")}</button></div></div>`);
 }
 VIEWS.search = (p) => navBar() + `<h1 class="ptitle">${t("Search")}</h1>
   <label class="searchbox">${ic("search")}<input id="q" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
     placeholder="${t("Search apps")}" value="${esc(p.q)}" oninput="searched(this.value)"></label>
-  ${statusFilter(p)}<div id="results">${searchResults(p)}</div>`;
+  <div id="results">${searchResults(p)}</div>`;
 function searched(q) {
   const p = cur();
+  const show = !!q.trim() && !p.q?.trim();
   p.q = q; p.shown = BATCH;
+  if (show || !q.trim()) p.filter = 0;
   morph($("#results"), searchResults(p));
+  if (show) revealSection($("#results .chiprow"));
 }
 
 // ---------------------------------------------------------------- an app's page
@@ -313,10 +324,10 @@ function extensionsToo(choice, p) {
   return { ok: freeUnder >= need, note: t("The app has {0}; {1}.", plural(need, "extension"), under) + (freeUnder >= need ? "" : " " + t("Too few: they get new App IDs.")) };
 }
 function versionPicker(a, p, v) {
-  return `<div class="card adv"><button class="li tap versions" aria-expanded="${!!p.versionsOpen}" onclick="cur().versionsOpen = !cur().versionsOpen; render()">
+  return `<div class="card adv"><button class="li tap versions" aria-expanded="${!!p.versionsOpen}" onclick="toggleSection(this,'versionsOpen')">
     <div class="grow"><div class="b ell">${t("Choose a version")}</div>
     <div class="muted small ell" dir="auto">${esc(channelName(a, v))} · ${ver(versionOf(a, v))}</div></div>
-    ${ic("down", "chev flip" + (p.versionsOpen ? " up" : ""))}</button>${p.versionsOpen ? versionRows(a, p) : ""}</div>`;
+    ${ic("down", "chev flip" + (p.versionsOpen ? " up" : ""))}</button>${p.versionsOpen ? `<div class="version-list">${versionRows(a, p)}</div>` : ""}</div>`;
 }
 function versionRows(a, p) {
   return `${batched(a.versions.map((x, i) => ({ x, i })), p, ({ x, i }) => `<button class="choice ${i === p.v ? "on" : ""}" aria-pressed="${i === p.v}" data-i="${i}" onclick="pickVersion(+this.dataset.i)">
@@ -379,7 +390,7 @@ function advancedSummary(app, p) {
   return parts.join(" · ");
 }
 function advanced(app, p) {
-  return `<div class="card adv"><button aria-expanded="${!!p.adv}" class="li tap" onclick="cur().adv = !cur().adv; render()">${sq("sliders", "#5B6478")}
+  return `<div class="card adv"><button aria-expanded="${!!p.adv}" class="li tap" onclick="toggleSection(this,'adv')">${sq("sliders", "#5B6478")}
       <div class="grow"><div class="b">${t("Advanced")}</div><div class="muted small ell">${esc(p.adv ? t("The defaults suit most apps.") : advancedSummary(app, p))}</div></div>
       ${ic("down", "chev flip" + (p.adv ? " up" : ""))}</button>${p.adv ? advancedHtml(app, p) : ""}</div>`;
 }
@@ -493,10 +504,10 @@ VIEWS.app = (p) => {
     + (a.versions.length > 1 ? versionPicker(a, p, v) : "")
     + (shots.length ? `<div class="shots">${shots.map((u, i) => `<button class="pic${shownPics.has(u) ? "" : " loading"}" aria-label="${t("Screenshots")}" onclick="openViewer(${i})">${pic(u, true)}</button>`).join("")}</div>` : "")
     + (desc ? `<div class="desc${p.more ? " open" : ""}"><p dir="auto">${esc(desc.slice(0, 4000))}</p>
-      ${!p.more && (desc.length > 150 || desc.includes("\n")) ? `<button class="morebtn" onclick="cur().more = true; render()">${t("more")}</button>` : ""}</div>` : "")
+      ${!p.more && (desc.length > 150 || desc.includes("\n")) ? `<button class="morebtn" onclick="expandText(this,'more')">${t("more")}</button>` : ""}</div>` : "")
     + (notes ? `<div class="desc${p.notes ? " open" : ""}" style="padding-top:22px"><h3>${t("What's New")}<small>${ver(String(v.date || "").slice(0, 10) || v.version || "")}</small></h3>
       <p dir="auto">${esc(notes.slice(0, 4000))}</p>
-      ${!p.notes && (notes.length > 150 || notes.includes("\n")) ? `<button class="morebtn" onclick="cur().notes = true; render()">${t("more")}</button>` : ""}</div>` : "")
+      ${!p.notes && (notes.length > 150 || notes.includes("\n")) ? `<button class="morebtn" onclick="expandText(this,'notes')">${t("more")}</button>` : ""}</div>` : "")
     + advanced(a, p);
 };
 /** What the install sends: the App ID choice (a custom one as typed), "Extensions too" only when it is

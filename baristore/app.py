@@ -334,6 +334,7 @@ class App:
                     "question": i["question"], "pairing_code": i["pairing_code"],
                     "pairing_waiting": i["pairing_waiting"], "settings": state.settings(), "installed": entries,
                     "updates": updates, "device_apps": i["device_apps"], "app_ids": i["app_ids"],
+                    "lc_links": lcapps.bookmarks(),
                     "lc_apps": lcapps.with_updates(i["lc_apps"], i["catalog"]), "scripts": jsjit.listed(),
                     "self_update": i["self_update"], "updated": i["updated"],
                     "anisette_defaults": anisette.servers(),
@@ -2909,7 +2910,7 @@ class App:
         remaining = []
         for name in ("account.plist", "team", "pairing.plist", "installed.json", "catalog.json", "sources.json",
                      "settings.json", "signing-key.der", "anisette-server", "host-uuid", "device-port",
-                     "defaults-seen", "live.json", "device-apps.json", "news.json", "lc-apps.json",
+                     "defaults-seen", "live.json", "device-apps.json", "news.json", "lc-apps.json", "lc-links.json",
                      "certificates.json"):
             try:
                 os.remove(state.path(name))

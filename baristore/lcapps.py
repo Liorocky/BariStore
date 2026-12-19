@@ -23,7 +23,9 @@ import os
 import plistlib
 import random
 import re
+import threading
 import time
+import urllib.parse
 import uuid
 
 from . import png, state, store
@@ -34,6 +36,85 @@ DATA = "/Documents/Data/Application"
 KEYCHAIN_GROUPS = 128   # LiveContainer's SharedModel.keychainAccessGroupCount
 ICON = "LCAppIconLight.png"
 MOST = 4 << 20
+
+
+# User-provided shortcuts are not evidence of an installation. Never use
+# them for JIT, updates, container access or the automatically detected count.
+_launch_lock = threading.Lock()
+_LAUNCH = "livecontainer://livecontainer-launch?"
+_INVALID = "Paste a launch URL copied from LiveContainer."
+
+
+def launch_url(text):
+    """Only accept LiveContainer's Copy Launch URL format. Leave authentication to LC."""
+    text = text.strip()
+    if len(text) > 2048 or not text.startswith(_LAUNCH) or "#" in text or not text.isprintable():
+        raise ValueError(_INVALID)
+    parts = {}
+    for pair in text[len(_LAUNCH):].split("&"):
+        key, _, raw = pair.partition("=")
+        if key not in ("bundle-name", "container-folder-name") or key in parts:
+            raise ValueError(_INVALID)
+        try:
+            value = urllib.parse.unquote(raw, errors="strict")
+        except UnicodeError:
+            raise ValueError(_INVALID) from None
+        if (not 1 <= len(value) <= 255 or not value.isprintable() or value.startswith(".")
+                or value != value.strip() or any(c in value for c in "/\\%?#&=")):
+            raise ValueError(_INVALID)
+        parts[key] = value
+    folder = parts.get("bundle-name", "")
+    if not folder.endswith(".app"):
+        raise ValueError(_INVALID)
+    query = [("bundle-name", folder)]
+    if "container-folder-name" in parts:
+        query.append(("container-folder-name", parts["container-folder-name"]))
+    url = _LAUNCH + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
+    if len(url) > 2048:
+        raise ValueError(_INVALID)
+    return url, folder[:-4]
+
+
+def _links():
+    data = state.read_json(state.path("lc-links.json"))
+    return data if isinstance(data, dict) else {}
+
+
+def bookmarks():
+    return [{"id": key, "name": item["name"]} for key, item in _links().items()
+            if isinstance(item, dict) and isinstance(item.get("name"), str)]
+
+
+def add_bookmark(text, label):
+    url, fallback = launch_url(text)
+    key = hashlib.sha256(url.encode()).hexdigest()
+    label = label.strip()
+    if len(label) > 80 or not label.isprintable():
+        raise ValueError(_INVALID)
+    with _launch_lock:
+        links = dict(_links())
+        item = links.get(key)
+        old = item.get("name") if isinstance(item, dict) else None
+        links[key] = {"name": label or (old if isinstance(old, str) and old else fallback), "url": url}
+        state.write_private(state.path("lc-links.json"), json.dumps(links))
+
+
+def remove_bookmark(key):
+    with _launch_lock:
+        links = dict(_links())
+        if key in links:
+            del links[key]
+            state.write_private(state.path("lc-links.json"), json.dumps(links))
+
+
+def bookmark_url(key):
+    item = _links().get(key)
+    if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+        raise ValueError(_INVALID)
+    url, _ = launch_url(item["url"])
+    if hashlib.sha256(url.encode()).hexdigest() != key:
+        raise ValueError(_INVALID)
+    return url
 
 
 def _plist(afc, path):

@@ -753,8 +753,17 @@ def action(app, r, web):
             except Exception as e:
                 return {"ok": False, "message": str(e)}
             return ok()
-        if name == "lc_open":
-            if app.open_app("livecontainer://livecontainer-launch?bundle-name=" + urllib.parse.quote(_s(r, "folder"), safe="")):
+        if name in ("lc_link_add", "lc_link_remove", "lc_link_open", "lc_open"):
+            from . import lcapps
+            if name == "lc_link_add":
+                lcapps.add_bookmark(_s(r, "url"), _s(r, "label"))
+                return ok()
+            if name == "lc_link_remove":
+                lcapps.remove_bookmark(_s(r, "id"))
+                return ok()
+            url = (lcapps.bookmark_url(_s(r, "id")) if name == "lc_link_open" else
+                   "livecontainer://livecontainer-launch?bundle-name=" + urllib.parse.quote(_s(r, "folder"), safe=""))
+            if app.open_app(url):
                 return ok("opened")
             return {"ok": False, "message": "LiveContainer did not open. Is it installed and trusted (Settings › General › "
                                             "VPN & Device Management)?"}
