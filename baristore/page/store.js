@@ -359,8 +359,8 @@ function advancedHtml(app, p) {
         o.main_profile && !o.remove_extensions, o.remove_extensions, sq("idc", COLOURS.blue))}
       ${toggleRow("opt:increased_memory", t("Increased Memory Limit"), t("More memory for emulators and LiveContainer, where the device supports it."),
         o.increased_memory, false, sq("cpu", COLOURS.orange))}
-      ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep the original identifier (for notifications)"),
-        t("When a certificate signs: the app keeps its own identifier, so its notifications come. It cannot stand beside its App Store copy."),
+      ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep original ID"),
+        t("The original ID may be needed for notifications. The App Store copy cannot coexist."),
         o.keep_id, false, sq("bell", COLOURS.red))}
       <div class="li">${iconHtml(shown, "i30")}<div class="grow"><div>${t("App icon")}</div>
         <div class="muted small">${o.icon ? t("Your picture") : t("The app's own")}</div></div>

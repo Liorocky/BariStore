@@ -127,6 +127,14 @@
 .acct { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; text-align: start; }
 .avatar { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 22px;
   background: linear-gradient(160deg, #2A55C6, #15337F); flex: none; }
+.install-options .li > .grow > :first-child { line-height: 1.25; }
+.install-info { display: flex; align-items: center; gap: 12px; margin: 4px 26px 0; }
+.install-info button { display: inline-flex; gap: 4px; align-items: center; min-height: 44px; color: var(--acc); font-weight: 600; }
+.install-info .chev { color: inherit; }
+@media (max-width: 379px) {
+  .install-options .li { gap: 8px; padding-inline: 12px; --sep: 50px; }
+  .install-options .li > .grow > :first-child { font-size: 15px; }
+}
 .sclist { margin: 12px 16px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .shortcut { background: var(--card); border-radius: 22px; padding: 10px 16px; }
 .shortcut .rowopen { width: 100%; }
@@ -417,7 +425,6 @@ body.down #ovl { visibility: hidden; }
 .rowopen { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: center; text-align: start; min-height: 44px; }
 .address, .preview { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .preview { white-space: pre-wrap; text-align: start; max-height: 35vh; overflow: auto; font-size: 13px; }
-.li .soon { flex: none; font-size: 14px; white-space: nowrap; }
 .source-actions { display: flex; align-items: center; margin-top: 12px; }
 .li.endpoint { padding-block: 3px; }
 .li.endpoint .small:empty { display: none; }
@@ -428,11 +435,9 @@ body.down #ovl { visibility: hidden; }
 .shortcut .btn.addhome span { min-width: 0; }
 .source-actions button:disabled { opacity: .35; }
 @media (max-width: 359px) {
-  .card.apps .thin { gap: 8px; }
   .swipe .li.tap { gap: 6px; padding-inline: 10px; }
   .swipe .rowopen { gap: 6px; }
   .swipe .rowopen .small { font-size: 12px; }
-  .li .soon { font-size: 13px; }
   .facts .v { font-size: 13px; }
   .facts .k { font-size: 10px; letter-spacing: 0; }
   .back { min-width: 44px; }

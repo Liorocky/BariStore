@@ -183,7 +183,6 @@
  "Export pairing file": "匯出配對檔案",
  "Pair again": "重新配對",
  "Install options": "安裝選項",
- "Default for new installs: fewer App IDs, no widgets.": "新安裝的預設設定：更少的 App ID，無小組件。",
  "Default for new installs.": "新安裝的預設設定。",
  "Appearance": "外觀",
  "System": "跟隨系統",
@@ -842,12 +841,8 @@
  "Remove the profile for {0}?": "要移除 {0} 的描述檔嗎？",
  "Its extension is signed with the certificate's own profile from the next install.": "從下次安裝起，它的延伸功能將用憑證自己的描述檔簽署。",
  "Profile for {0} added.": "已添加 {0} 的描述檔。",
- "Keep the original identifier (for notifications)": "保留原始識別碼（用於通知）",
- "Default for a certificate's new installs: notifications come, but not beside the App Store copy.": "憑證新安裝的預設設定：通知會送達，但不能與 App Store 版本並存。",
- "When a certificate signs: the app keeps its own identifier, so its notifications come. It cannot stand beside its App Store copy.": "用憑證簽署時：App 保留自己的識別碼，因此能收到通知。它不能與 App Store 版本並存。",
  "{0} from the App Store is on this device: iOS does not let another copy take its place.": "此裝置上有 App Store 版的 {0}：iOS 不允許另一個副本取代它。",
  "Install beside it": "並存安裝",
- "Default for new installs: one App ID for an app and its extensions. At first on for a free Apple ID, off for a paid one.": "新安裝的預設設定：App 及其延伸功能共用一個 App ID。起初免費 Apple ID 為開啟，付費的為關閉。",
  "From a link": "從連結",
  "BariStore downloads it and shows the app before anything is installed.": "BariStore 會下載它，並在安裝任何內容之前顯示該 App。",
  "Downloading the IPA": "正在下載 IPA",
@@ -952,5 +947,10 @@
  "The list updates automatically. If a server fails, BariStore tries another.": "列表會自動更新。若伺服器無法使用，BariStore 會嘗試其他伺服器。",
  "Apple denied access to the team list (HTTP 403).": "Apple 拒絕存取團隊列表（HTTP 403）。",
  "Servers": "伺服器",
- "Other servers": "其他伺服器"
+ "Other servers": "其他伺服器",
+ "Raise memory limit": "提高記憶體上限",
+ "Keep original ID": "保留原始 ID",
+ "Removing extensions saves App IDs but disables widgets and sharing extensions.": "可節省 App ID，但小工具和分享延伸功能將無法使用。",
+ "The app and its extensions share one App ID. On by default for free accounts.": "App 和延伸功能共用一個 App ID。免費帳號預設開啟。",
+ "The original ID may be needed for notifications. The App Store copy cannot coexist.": "通知可能需要原始 ID，且無法與 App Store 版本並存。"
 }

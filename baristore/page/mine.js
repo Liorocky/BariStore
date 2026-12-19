@@ -24,14 +24,12 @@ function refreshApp(id, name) { haptic(); act("refresh", { bundle_id: id, name }
 VIEWS.home_apps = (p) => {
   const list = (S.installed || []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const n = updatesCount();
-  const soon = list.filter((i) => i.expires).sort((a, b) => a.expires - b.expires)[0];
-  const soonLeft = soon && appLeft(soon);
   const banner = n ? `<button class="banner" onclick="push({kind:'updates'})">${ic("update")}<span class="grow">${plural(n, "update available", "updates available")}</span>${chev()}</button>`
     : `<button class="banner quiet" onclick="push({kind:'updates'})">${ic("update")}<span class="grow">${t("Updates")}</span>${chev()}</button>`;
   // Refresh all on top of the apps and In LiveContainer under them, thin rows of the same card (owner,
   // 1.4.0-alpha.4: the big Refresh all tile, and In LiveContainer stuck to App IDs).
   const refresh = list.length ? `<button class="li tap thin" onclick="haptic();act('refresh_all').then((r) => { if (!r.ok) toast(r.message, true); })">
-      ${sq("refresh", COLOURS.green)}<span class="grow t ell">${t("Refresh all")}</span>${soonLeft ? `<span class="val soon ${soonLeft.cls}" aria-label="${esc(soon.name)} · ${soonLeft.short}">${soonLeft.short}</span>` : ""}</button>` : "";
+      ${sq("refresh", COLOURS.green)}<span class="grow t ell">${t("Refresh all")}</span></button>` : "";
   return `<div class="large"><h1>${t("My Apps")}</h1></div>${banner}
     <div class="card apps mine" style="margin-top:12px">${refresh}${batched(list, p, (i) => `<div class="li tap" data-id="${esc(i.bundle_id)}">${mineRow(i)}</div>`)
       || `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`}${lcOnDevice() ? lcRow() : ""}</div>
