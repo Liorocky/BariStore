@@ -1,0 +1,37 @@
+name: Anisette availability
+on:
+  schedule:
+    - cron: '37 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [anisette]
+    paths: [candidates.json, check.py, .github/workflows/anisette.yml]
+
+permissions:
+  contents: write
+concurrency:
+  group: anisette-health
+
+jobs:
+  check:
+    if: github.repository == 'barismd/BariStore' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/anisette')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: anisette
+          persist-credentials: false
+      - name: Check public v3 metadata twice
+        run: python3 -I check.py
+      - name: Publish results to anisette only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- servers.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Refresh verified Anisette endpoints" -- servers.json
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.https://github.com/.extraheader="$header" push origin HEAD:refs/heads/anisette
