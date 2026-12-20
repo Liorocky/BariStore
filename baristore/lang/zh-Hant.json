@@ -1,4 +1,6 @@
 {
+ "Apple sign-in is unavailable (HTTP 503). Try again later.": "暫時無法登入 Apple（HTTP 503）。請稍後再試。",
+ "Could not confirm installation. Check the device before retrying.": "無法確認安裝結果。請先檢查裝置再重試。",
  "Type <b>baristore</b> in {0}, or tap the BariStore Shortcut.": "在 {0} 中輸入 <b>baristore</b>，或點一下 BariStore 捷徑。",
  "BariStore does not answer.": "BariStore 沒有響應。",
  "Expired": "已過期",

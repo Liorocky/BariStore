@@ -35,6 +35,7 @@ SAFARI_WAIT = 15        # seconds the browser has to ask for a Home Screen profi
 SAFARI_AGAIN = 3        # seconds it is still served once sent (the browser may ask twice), a-Shell held as long
 # A refresh never changes an app's version (issue 56, the owner's S23).
 NOT_LISTED = "The installed version is no longer in its source: update it."
+MISSING_IPA = "The IPA this app was installed from is gone. Add it again with Add IPA."
 ON_WIFI = "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi."
 # The certificate's exports: a .p12, and the same file as .bscert for BariStore on another device (iOS takes a .p12
 # sent by AirDrop for a profile to install).
@@ -84,7 +85,10 @@ class Report:
         def grouped(pairs):
             out = []
             for name, why in pairs:
-                why = texts.tr(why, code)
+                if isinstance(why, tuple):
+                    why = texts.clauses(texts.tr(why[0], code), texts.tr(why[1], code), code)
+                else:
+                    why = texts.tr(why, code)
                 at = next((g for g in out if g[1] == why), None)
                 if at is None:
                     out.append(([name], why))
@@ -1688,6 +1692,7 @@ class App:
         entry.ipa_version, entry.ipa_build, entry.ipa_id = got.version, got.build, got.id
         entry.bundle_id, entry.kind, entry.cert_serial = prepared.main_id, prepared.kind, prepared.cert_serial
         entry.ids, entry.increased_memory = prepared.ids, prepared.increased_memory
+        entry.profile_groups = getattr(prepared, "profile_groups", {})
         entry.jit_requests, entry.jit_read = prepared.requests, True
         entry.team, entry.expires, entry.custom_icon, entry.options = job.team.id, prepared.expires, opts.icon, opts
         return Ready(entry, prepared, opts, new, moved)
@@ -1710,11 +1715,28 @@ class App:
 
         session = job.session       # on mobile data: Airplane Mode first (S27), Cancel heard meanwhile
         self.check_cancel()
+        absent = False
+        if new and job.cellular:
+            try:
+                before = _bounded(lambda: install.device_ids(session), 8, "no app list")
+                absent = entry.bundle_id not in before
+            except Exception as error:
+                log("install: no pre-install list: %s" % error)
+            self.check_cancel()
         self.uncancellable = True
         # From here the app is iOS's: Cancel waits for its end (the pairing file too).
         try:
             try:
-                install.install_signed(session, prepared.path, entry, status)
+                def confirm():
+                    nonlocal session
+                    # A reset may have taken the entire tunnel down. Reopen
+                    # it once, and only browse. Never replay an Install.
+                    self._drop_session()
+                    session = self.device(airplane=True)
+                    job._session = session
+                    return _bounded(lambda: services.installed_apps(session), 12, "no app list")
+
+                install.install_signed(session, prepared.path, entry, status, confirm if absent else None)
             except install.RegistryError:
                 self.pending_records[entry.bundle_id] = (entry, moved)
                 raise
@@ -1928,7 +1950,7 @@ class App:
                 report.left([x for x, _ in apps[n:]], CANCELLED)
                 return
             except Exception as err:
-                self.failed_app(report, e, err)
+                self.failed_app(report, e, err, why)
 
     def sign_all(self, job, apps, report):
         """On mobile data: each app signed (its IPA downloaded again if it
@@ -1943,7 +1965,7 @@ class App:
                 report.left([x for x, _ in apps[n:]], CANCELLED)
                 break
             except Exception as err:
-                self.failed_app(report, e, err)
+                self.failed_app(report, e, err, why)
         return [] if report.cancelled else out
 
     def install_all(self, job, readies, report):
@@ -1957,18 +1979,20 @@ class App:
                 report.left([x for x, _, _ in readies[n:]], CANCELLED)
                 return
             except Exception as err:
-                self.failed_app(report, e, err)
+                self.failed_app(report, e, err, why)
 
     def title_of(self, n, count, title):
         if count > 1:
             with self.lock:
                 self._task()["title"] = title % (n + 1, count)
 
-    def failed_app(self, report, e, err):
+    def failed_app(self, report, e, err, why):
         with self.lock:
             at = self._task()["step"]
         log("refresh: %s: %s at \"%s\": %s" % (e.name, type(err).__name__, at, err))
-        report.failed.append((e.name, str(err) or type(err).__name__))
+        message = str(err) or type(err).__name__
+        # A missing local file only matters after the profile-only path failed.
+        report.failed.append((e.name, (why, message) if why and message == MISSING_IPA else message))
 
     def forget_missing(self, on_device):
         """Records of apps the device no longer has (deleted on its Home
@@ -2010,7 +2034,7 @@ class App:
         and the answer says to update it (S23)."""
         listed = self.listed_same(e)
         if listed is None and not e.source_url:
-            raise TaskError("The IPA this app was installed from is gone. Add it again with Add IPA.")
+            raise TaskError(MISSING_IPA)
         v = listed or {"source": "", "source_url": "", "channel": "", "version": e.version, "date": "",
                        "url": e.source_url, "size": 0, "sha256": "", "min_os": "", "notes": "", "warning": ""}
         log("refresh: %s: its stored IPA was cleared: %s %s again from %s" % (

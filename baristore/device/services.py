@@ -5,10 +5,12 @@ installation_proxy, house_arrest, misagent, heartbeat and lockdown GetValue."""
 import os
 import plistlib
 import struct
+import threading
 import time
 import uuid
 
 from ..log import line as log
+from .tcp import TcpError
 
 LOCKDOWN = ("com.apple.mobile.lockdown.remote.trusted", "com.apple.mobile.lockdown.remote.untrusted")
 AFC = ("com.apple.afc.shim.remote",)
@@ -20,6 +22,10 @@ HEARTBEAT = ("com.apple.mobile.heartbeat.shim.remote",)
 
 class ServiceError(Exception):
     pass
+
+
+class InstallUnconfirmed(ServiceError):
+    """The install was submitted, but its final reply was lost."""
 
 
 class ServiceConn:
@@ -87,7 +93,7 @@ def heartbeat(session, done):
             if d.get("Command") == "SleepyTime":
                 log("heartbeat: the device goes to sleep")
                 return
-            if "Interval" in d:
+            if "Interval" in d or d.get("Command") == "Marco":
                 s.send({"Command": "Polo"})
     finally:
         s.close()
@@ -213,6 +219,25 @@ class Afc:
 # --- installation_proxy -----------------------------------------------------------
 
 def install(session, ipa, progress):
+    """Keep the device's service connections alive through upload and verification."""
+    done = threading.Event()
+
+    def keep_alive():
+        try:
+            heartbeat(session, done)
+        except Exception as error:
+            if not done.is_set():
+                log("install: heartbeat unavailable: %s" % error)
+
+    if HEARTBEAT[0] in getattr(session, "services", {}):
+        threading.Thread(target=keep_alive, daemon=True, name="install-heartbeat").start()
+    try:
+        _install(session, ipa, progress)
+    finally:
+        done.set()
+
+
+def _install(session, ipa, progress):
     """Uploads the IPA at `ipa` (read from the file a piece at a time) to
     /PublicStaging and installs it as a developer package."""
     remote = "/PublicStaging/baristore-%s.ipa" % uuid.uuid4().hex[:12]
@@ -234,8 +259,13 @@ def install(session, ipa, progress):
         s = ServiceConn.open(session, INSTALL)
         try:
             s.send({"Command": "Install", "ClientOptions": {"PackageType": "Developer"}, "PackagePath": remote})
+            progress("Installing", 0)
             while True:
-                reply = s.recv(timeout=300)
+                try:
+                    reply = s.recv(timeout=300)
+                except (TcpError, TimeoutError) as e:
+                    log("install: lost installation_proxy reply after %.1f s: %s" % (time.monotonic() - started, e))
+                    raise InstallUnconfirmed("Could not confirm installation. Check the device before retrying.") from e
                 if "Error" in reply:
                     raise ServiceError("install failed: %s %s" % (reply.get("Error") or "error",
                                                                    reply.get("ErrorDescription") or ""))

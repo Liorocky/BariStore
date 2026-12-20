@@ -1,4 +1,6 @@
 {
+ "Apple sign-in is unavailable (HTTP 503). Try again later.": "Appleにサインインできません（HTTP 503）。あとで再試行してください。",
+ "Could not confirm installation. Check the device before retrying.": "インストールを確認できませんでした。再試行する前にデバイスを確認してください。",
  "Type <b>baristore</b> in {0}, or tap the BariStore Shortcut.": "{0}で<b>baristore</b>と入力するか、BariStoreのショートカットをタップしてください。",
  "BariStore does not answer.": "BariStoreが応答しません。",
  "Expired": "期限切れ",

@@ -1,4 +1,6 @@
 {
+ "Apple sign-in is unavailable (HTTP 503). Try again later.": "تسجيل الدخول إلى Apple غير متاح (HTTP 503). حاول لاحقًا.",
+ "Could not confirm installation. Check the device before retrying.": "تعذر تأكيد التثبيت. تحقق من الجهاز قبل إعادة المحاولة.",
  "Type <b>baristore</b> in {0}, or tap the BariStore Shortcut.": "اكتب <b>baristore</b> في {0}، أو اضغط على اختصار BariStore.",
  "BariStore does not answer.": "لا يستجيب BariStore.",
  "Expired": "منتهي الصلاحية",
