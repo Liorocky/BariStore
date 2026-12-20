@@ -1,13 +1,11 @@
 {
   "schema": 1,
-  "checked_at": 1797716395,
+  "checked_at": 1797729905,
   "servers": [
     "https://anisette.lillq.me",
     "https://ani.iloader.app",
     "https://ani.jkcoxson.com",
     "https://mac-ani.jkcoxson.com",
-    "https://ani.sidestore.io",
-    "https://ani.sidestore.app",
-    "https://ani.846969.xyz"
+    "https://ani.sidestore.app"
   ]
 }
