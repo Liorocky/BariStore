@@ -375,7 +375,7 @@ class App:
         self.check_cancel()
         with self.lock:
             t = self._task()
-            t["step"], t["progress"] = text, min(int(pct), 100)
+            t["step"], t["progress"] = text, max(0, min(int(pct), 100)) if pct is not None else None
 
     def check_cancel(self):
         """Cancel (feature 17) stops a task at its next step or piece, but
@@ -437,6 +437,7 @@ class App:
                     self.on_mobile_data = True if remembered else None
                     self.checked.clear()
                     self.i["task"] = {"title": title, "step": "", "progress": None, "error": "", "done": False,
+                                      "started_ms": int(time.time() * 1000),
                                       "retry": None, "next": None, "action": _text(asked.get("action")),
                                       "app": _text(asked.get("bundle_id")) or _text(asked.get("key"))}
                 mark_task(title, retry)
@@ -1474,8 +1475,12 @@ class App:
     def downloading(self):
         """A download's progress, as the task sheet shows it."""
         def show(done, total):
-            pct = done * 100 // total if total else 0
-            self.progress("Downloading %d of %d MB" % (done // 1000000, max(total, done) // 1000000), pct)
+            known = total and total >= done
+            pct = done * 100 // total if known else None
+            def mb(n):
+                return ("%.2f" % (n / 1000000)).rstrip("0").rstrip(".")
+            text = "Downloading %s of %s MB" % (mb(done), mb(total)) if known else "Downloaded %s MB" % mb(done)
+            self.progress(text, pct)
         return show
 
     def fetch(self, v):
@@ -1711,7 +1716,23 @@ class App:
         started = time.monotonic()
 
         def status(stage, pct):
-            self.progress("%s %d%%" % ("Sending" if stage == "Sending" else "Installing", pct), pct)
+            if stage == "Sending":
+                text = "Sending %d%%" % pct
+            elif stage == "Preparing":
+                text = "Preparing installation"
+            elif stage == "Finishing":
+                text = "Finishing installation"
+            elif stage == "Extracting":
+                text = "Unpacking the app"
+            elif stage == "Verifying":
+                text = "Verifying the app"
+            elif stage == "Registering":
+                text = "Registering the app"
+            elif pct is not None:
+                text = "Installing %d%%" % pct
+            else:
+                text = "Waiting for iOS to install the app"
+            self.progress(text, pct)
 
         session = job.session       # on mobile data: Airplane Mode first (S27), Cancel heard meanwhile
         self.check_cancel()
@@ -1731,6 +1752,7 @@ class App:
                     nonlocal session
                     # A reset may have taken the entire tunnel down. Reopen
                     # it once, and only browse. Never replay an Install.
+                    self.step("Checking installation", cancel=False)
                     self._drop_session()
                     session = self.device(airplane=True)
                     job._session = session

@@ -972,6 +972,26 @@ class InstallResponse(unittest.TestCase):
                 gdb.return_value.command.assert_called_with("vAttach;2a")
                 self.assertEqual(own.close.call_count, 4)
 
+    def test_progress_is_measured_and_never_rewinds(self):
+        from unittest.mock import patch
+        events = []
+        def upload(remote, stream, total, callback):
+            callback(total // 2, total)
+            callback(total, total)
+        with patch.object(services.Afc, "open") as afc, patch.object(services.ServiceConn, "open") as conn:
+            afc.return_value.write_file.side_effect = upload
+            conn.return_value.recv.side_effect = [
+                {"PercentComplete": 0}, {"Status": "ExtractingPackage", "PercentComplete": 24},
+                {"Status": "VerifyingApplication"}, {"PercentComplete": 2}, {"PercentComplete": "unknown"},
+                {"Status": "InstallingApplication", "PercentComplete": 55}, {"PercentComplete": 55},
+                {"Status": "RegisteringApplication", "PercentComplete": 89}, {"PercentComplete": 100},
+                {"Status": "Complete"}]
+            services.install(None, __file__, lambda *args: events.append(args))
+        self.assertEqual(events[0][0], "Sending")
+        self.assertEqual(events[1:], [("Preparing", None), ("Installing", None), ("Extracting", 24),
+                                      ("Verifying", 24), ("Installing", 55), ("Registering", 89),
+                                      ("Finishing", None)])
+
     def test_reset_after_upload(self):
         from unittest.mock import patch
         from baristore.device.tcp import TcpError
@@ -982,7 +1002,7 @@ class InstallResponse(unittest.TestCase):
             with self.assertRaisesRegex(services.ServiceError, "confirm"):
                 services.install(None, __file__, lambda *args: progress.append(args))
             service.send.assert_called_once()
-            self.assertEqual(progress, [("Installing", 0)])
+            self.assertEqual(progress, [("Installing", None)])
 
 
 if __name__ == "__main__":

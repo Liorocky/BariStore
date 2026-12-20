@@ -1562,6 +1562,15 @@ class MobileData(NetCase):
             run.assert_not_called()
             say.assert_called_with("STATUS: FAILED")
 
+    def test_unknown_download_size_and_small_files(self):
+        show = self.app.downloading()
+        show(130000, 0)
+        task = self.app.snapshot()["task"]
+        self.assertEqual((task["step"], task["progress"]), ("Downloaded 0.13 MB", None))
+        show(250000, 500000)
+        task = self.app.snapshot()["task"]
+        self.assertEqual((task["step"], task["progress"]), ("Downloading 0.25 of 0.5 MB", 50))
+
     def test_the_question_and_its_answers(self):
         a = self.app
         a.task_request = {"action": "install"}

@@ -249,8 +249,14 @@ def _install(session, ipa, progress):
             afc.mkdir("/PublicStaging")
         except ServiceError:
             pass
+        def sent(done, total):
+            if done >= total:
+                progress("Preparing", None)
+            else:
+                progress("Sending", done * 100 // total)
+
         with open(ipa, "rb") as f:
-            afc.write_file(remote, f, size, lambda done, total: progress("Sending", done * 100 // max(total, 1)))
+            afc.write_file(remote, f, size, sent)
     finally:
         afc.close()
     secs = max(time.monotonic() - started, 0.001)
@@ -259,7 +265,8 @@ def _install(session, ipa, progress):
         s = ServiceConn.open(session, INSTALL)
         try:
             s.send({"Command": "Install", "ClientOptions": {"PackageType": "Developer"}, "PackagePath": remote})
-            progress("Installing", 0)
+            progress("Installing", None)
+            highest, phase = 0, ""
             while True:
                 try:
                     reply = s.recv(timeout=300)
@@ -271,9 +278,26 @@ def _install(session, ipa, progress):
                                                                    reply.get("ErrorDescription") or ""))
                 status = reply.get("Status") or ""
                 if status == "Complete":
+                    if highest < 100:
+                        progress("Finishing", None)
                     return
+                # iOS may omit the percentage, repeat it or restart it at a
+                # new substep. Never turn an absent measurement into zero.
                 pct = reply.get("PercentComplete")
-                progress(status, pct if isinstance(pct, int) else 0)
+                previous = highest
+                if type(pct) is int and highest < pct <= 100:
+                    highest = pct
+                if highest == 100:
+                    if previous < 100:
+                        progress("Finishing", None)
+                    continue
+                stage = {"ExtractingPackage": "Extracting", "InspectingPackage": "Verifying",
+                         "VerifyingApplication": "Verifying", "VerifyingPackage": "Verifying",
+                         "InstallingApplication": "Installing", "RegisteringApplication": "Registering",
+                         "PostflightingApplication": "Registering"}.get(status, phase)
+                if stage != phase or highest != previous:
+                    phase = stage
+                    progress(phase or "Installing", highest or None)
         finally:
             s.close()
     finally:
