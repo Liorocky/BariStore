@@ -96,6 +96,8 @@ Use the [JSON runtime](runtime.md) for custom programs. Without a runtime declar
 
 ## Exchange data with a cooperating app
 
+Use `"requests": ["pairing", "certificate"]` on its own or alongside `destination` and `folder`. Open Options → Modules → your module → App access. Select a file, choose the installed recipient and confirm Share. No processor or Advanced selection is needed.
+
 Declare a request and let the user choose a target installed by BariStore. The module receives no return data. The host checks the target on the paired device and writes one fixed file under its Documents directory. If the device refuses access the request fails. The receiving app is responsible for importing and deleting the delivered file.
 
 * `apps` sends names and IDs for the intersection of the module folder and BariStore's installed records as BariStore-Apps.json. The user chooses Share or Cancel for every transfer. To block future requests open Module settings → Permissions → Revoke access. To re-enable requests turn on App access.

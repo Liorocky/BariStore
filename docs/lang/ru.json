@@ -142,5 +142,8 @@
  "Create a link": "Создать ссылку",
  "New": "Новое",
  "Community Modules": "Модули сообщества",
- "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "В разделе «Параметры» → «Модули» можно добавлять источники, настраивать установку, группировать приложения, добавлять быстрые команды и переводы."
+ "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "В разделе «Параметры» → «Модули» можно добавлять источники, настраивать установку, группировать приложения, добавлять быстрые команды и переводы.",
+ "Modules": "Модули",
+ "Rename an app": "Переименуйте приложение",
+ "Choose a new name in Advanced before installing. The new name appears on your Home Screen.": "Перед установкой выберите новое имя в дополнительных настройках. Оно появится на экране «Домой»."
 }

@@ -142,5 +142,8 @@
  "Create a link": "إنشاء رابط",
  "New": "الجديد",
  "Community Modules": "وحدات المجتمع",
- "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "من الخيارات ← الوحدات يمكنك إضافة مصادر للتطبيقات وتخصيص التثبيت وتجميع التطبيقات وإضافة اختصارات أو ترجمات."
+ "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "من الخيارات ← الوحدات يمكنك إضافة مصادر للتطبيقات وتخصيص التثبيت وتجميع التطبيقات وإضافة اختصارات أو ترجمات.",
+ "Modules": "الوحدات",
+ "Rename an app": "تغيير اسم التطبيق",
+ "Choose a new name in Advanced before installing. The new name appears on your Home Screen.": "اختر اسمًا جديدًا في الخيارات المتقدمة قبل التثبيت. سيظهر على الشاشة الرئيسية."
 }

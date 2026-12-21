@@ -33,7 +33,8 @@ from .. import http, state
 from ..log import line as log
 
 # Last-resort defaults when both the feed and its cache are unavailable.
-SERVERS = ["https://anisette.lillq.me", "https://ani.iloader.app"]
+SERVERS = ["https://ani.iloader.app", "https://mac-ani.jkcoxson.com",
+           "https://ani.sidestore.io", "https://anisette.lillq.me"]
 SERVER_LIST = "https://raw.githubusercontent.com/barismd/BariStore/anisette/servers.json"
 _feed_lock = threading.Lock()
 _last_attempt = None
@@ -225,22 +226,21 @@ def advertised_for(client, server, claim):
     """What `server` advertises, for a saved session from before its route
     kept it; when it does not answer, what a fallback advertises if `claim`
     with it gives an identity `server` made here."""
-    try:
-        if server not in routes():
-            raise RuntimeError("no anisette server answered")
-        return advertised(client, server)
-    except RuntimeError as e:
-        first = e
-    log("anisette: %s" % first)
-    for other in fallbacks(server):
+    if not chosen():
+        refresh()
+    first = None
+    for other in attempts(server):
         try:
             adv = advertised(client, other)
         except RuntimeError as e:
             log("anisette: %s" % e)
+            first = first or e
             continue
         if fits(adv, claim) and Anisette(server, claim_info(claim, adv)).adi_pb is not None:
             return adv
-    raise first
+        # A live endpoint may now advertise a different identity.
+        first = first or RuntimeError("%s: saved anisette identity unavailable" % other)
+    raise first or RuntimeError("no anisette server answered")
 
 
 class Headers:
@@ -364,7 +364,11 @@ class Anisette:
                 if self.adi_pb is not None:
                     self._save()
             return reply
-        raise first or RuntimeError("no anisette server answered")
+        if chosen() and first:
+            raise RuntimeError("%s. Try Auto in Options → Anisette server." % first) from first
+        if first:
+            raise RuntimeError("No compatible anisette server answered. First error: %s" % first) from first
+        raise RuntimeError("no anisette server answered")
 
     def _get_headers(self, client, server, body):
         """Try another endpoint promptly in automatic mode; retry a pinned one."""
@@ -388,7 +392,7 @@ class Anisette:
                         for key in ("X-Apple-I-MD-M", "X-Apple-I-MD")):
                     raise http.HttpError("incomplete headers")
                 return reply
-            except http.HttpError as e:
+            except (http.HttpError, OSError, ValueError, RecursionError) as e:
                 raise RuntimeError("%s: %s" % (server, e)) from e
         raise RuntimeError("%s: no answer" % server)
 

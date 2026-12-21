@@ -142,5 +142,8 @@
  "Create a link": "Criar link",
  "New": "Novidades",
  "Community Modules": "Módulos da comunidade",
- "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "Em Opções → Módulos, adicione fontes, personalize instalações, agrupe apps e adicione atalhos ou traduções."
+ "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "Em Opções → Módulos, adicione fontes, personalize instalações, agrupe apps e adicione atalhos ou traduções.",
+ "Modules": "Módulos",
+ "Rename an app": "Renomeie um app",
+ "Choose a new name in Advanced before installing. The new name appears on your Home Screen.": "Escolha um nome nas opções avançadas antes de instalar. Ele aparecerá na tela de início."
 }
