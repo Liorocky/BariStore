@@ -1,39 +1,41 @@
-# Public supporter names
+# BariStore supporter rankings
 
-## First ranking without API access
+Every six hours GitHub Actions combines GitHub Sponsors with Buy Me a Coffee receipts. Only the top ten display names for this UTC month and all time go into supporters.json. Missing credentials or failed requests leave the last published file in place.
 
-Keep a private JSON file outside the repository. Use one row for each confirmed payment from either platform. Use a unique ID for each payment, a UTC date and the USD equivalent. Omit the name for an anonymous payment. These examples are fictional.
+## Connect the Worker
 
-```json
-[
-  {"id":"coffee-1","date":"2026-12-02","name":"Demo","paid":true,"public":true,"usd":"3"},
-  {"id":"coffee-2","date":"2026-12-04","paid":true,"public":true,"usd":"5"}
-]
-```
+1. In the Cloudflare dashboard, create a D1 database for this project. Bind it to the baristore-supporters Worker as **DB**. Tables are created on first use.
+2. Replace the starter script with [worker.mjs](worker.mjs) and deploy. Keep request body logging disabled.
+3. In Buy Me a Coffee → Integrations create a webhook for **donation.created** and **donation.refunded**. Set its URL to `https://baristore-supporters.barismertdemirci.workers.dev/webhook`. Keep delivery off during setup.
+4. Save the webhook's signing secret only in the Worker as **BMC_SIGNING_SECRET**. Generate an independent random 32-byte value with a password manager or `openssl rand -hex 32`. Save it as **COFFEE_READ_TOKEN** in both Worker secrets and BariStore repository Actions secrets. Never put secrets in URLs, issues or commits.
+5. Check [health](https://baristore-supporters.barismertdemirci.workers.dev/health) for ready=true. This checks configuration only. Enable delivery and send a dashboard test. Expect HTTP 200 and test=true. Test deliveries never enter the ranking.
+6. Set **SPONSORS_TOKEN** in GitHub Actions secrets for the owner's GitHub Sponsors GraphQL query. Run [Public supporter rankings](https://github.com/barismd/BariStore/actions/workflows/supporters.yml) on main. Review its summary. Recheck the script digest in the workflow whenever build.py changes.
 
-Run `python3 -I build.py --offline < /private/payments.json` in a working copy of lists. Review supporters.json before publishing only that file. Include the entire history for All time. A later automatic refresh replaces this snapshot.
+## Private history and consent
 
-## Automatic refresh
+The Worker keeps the payment ID, timestamp, currency, amount and status flags in D1. It drops messages, email, supporter names and raw payloads. A refund overrides an earlier receipt or a historical import even when events arrive out of order. Only one-time payments count. Subscription state changes do not prove a payment.
 
-1. Protect the lists branch. Commit these files there, then review the workflow and verify that its SHA-256 matches build.py. Recalculate that pin in the workflow after every reviewed script change.
-2. Configure read-only provider credentials as GitHub Actions secrets SPONSORS_TOKEN (GraphQL access to barismd sponsorships) and COFFEE_TOKEN (Buy Me a Coffee supporters). Never put them in Git, tickets, client code or logs.
-3. Verify a public and a private Buy Me a Coffee test record on the actual account. Set the Actions variable COFFEE_PUBLIC_FLAG to the verified public support_visibility value, 0 or 1. Without this setting the workflow is inactive. The legacy supporters endpoint must still be available for this account.
-4. Add PAYMENTS_JSON as an Actions secret if recurring GitHub sponsorships exist, if other currencies are used or if a public identity is shared between platforms. Load confirmed monthly transactions from the private GitHub export. No automatic estimate is made from the age of a tier.
-5. Run python3 test_lists.py offline. Review the first output privately before enabling scheduled publication. Never commit raw exports, token files, real names of anonymous supporters or amounts. Public branch history persists even if someone later opts out.
+The provider's webhook schema does not guarantee that a supplied name is public. New receipts appear as Anonymous until the owner confirms a public display name for that payment. Anonymous or hidden-name flags override the map. Exclude any receipts that must not be listed. Public Git history persists.
 
-Example private input with fictitious data
+Use **PAYMENTS_JSON** as a private Actions secret for past payments and approved names. Merge with existing settings. The example below is fictional. Use the numeric Buy Me a Coffee payment ID, Unix seconds in UTC, the total paid and the currency. Do not multiply the total by the number of coffees. Do not import private or refunded payments.
 
 ```json
 {
-  "payments":[{"login":"demo","id":"receipt-001","date":"2026-12-03T00:00:00Z","paid":true,"usd":"8.00"}],
-  "replaceOneTime":false,
+  "coffees": [
+    {"id":101,"stamp":1769904000,"amount":"5.00","currency":"USD","public":true,"paid":true,"anonymous":false},
+    {"id":102,"stamp":1769904000,"amount":"3.00","currency":"USD","public":true,"paid":true,"anonymous":true}
+  ],
+  "coffeeNames":{"101":"Demo"},
+  "excludeCoffee":["103"],
   "usdRates":{"EUR":"1.10"},
-  "aliases":{"gh:demo":["person-1","Demo"],"coffee:123":["person-1","Demo"]}
+  "aliases":{"coffee:Demo":["person-1","Demo"],"gh:sample":["person-1","Demo"]}
 }
 ```
 
-Use a unique receipt ID and a verified amount for each paid recurring transaction. With replaceOneTime true, include verified one-time GitHub payments too. Otherwise one-time amounts are based on the associated tier reported by GitHub. Never mix these approaches in one ledger. Supply current USD conversion rates for the currencies used. Only map accounts known to belong to the same consenting individual. Unlinked provider IDs remain separate. Public anonymous coffees appear as Anonymous, one entry per payment. They never use identity aliases. Private and refunded payments are excluded. Without a supporter ID, the coffee adapter uses the public display name. The endpoint covers individual coffees, not store sales or memberships.
+Only map consenting accounts you know belong together. Supply USD conversion rates for every non-USD currency. For recurring GitHub Sponsors, also supply a payments array of confirmed receipts with login, id, date, paid and usd. Set replaceOneTime to true only when the array also includes all one-time GitHub payments.
 
-The data file contains only schema, UTC month, month and all arrays of up to ten names each. Equal totals are sorted by public name. The workflow runs every six hours. It refuses to publish partial results when either provider fails. The app retains the last good response and hides stale monthly results after a UTC month change. If there has never been a response it shows an empty state. An all-time ranking requires complete historical inputs. The script cannot independently verify export completeness.
+## Test locally
 
-References: [GitHub billing exports](https://docs.github.com/en/sponsors/receiving-sponsorships-through-github-sponsors/viewing-your-sponsors-and-sponsorships), [Sponsors fields](https://docs.github.com/en/graphql/reference/sponsors), [Buy Me a Coffee API status](https://developers.buymeacoffee.com/).
+Run `python3 test_lists.py` and `node test_worker.mjs` (Node 24). No provider account or production data is needed. The offline snapshot command `python3 -I build.py --offline < /private/receipts.json` expects an array of confirmed payments with unique string id, date, paid, public, usd and optional name. It is separate from the automatic ledger above.
+
+[Webhook guide](https://help.buymeacoffee.com/en/articles/15743173-how-to-setup-and-use-buy-me-a-coffee-webhooks) · [Event fields](https://cdn.buymeacoffee.com/assets/integrations/bmc-webhooks-openapi.json)

@@ -1,6 +1,7 @@
 """Produce names only. Never log provider responses, account IDs or amounts."""
 import datetime as dt
 import json
+import itertools
 import os
 import pathlib
 import sys
@@ -50,18 +51,45 @@ def github():
     raise ValueError
 
 
-def coffees():
-    for n in range(1, 501):
-        page = api("https://developers.buymeacoffee.com/api/v1/supporters?page=%d" % n, "COFFEE_TOKEN")
-        if int(page["current_page"]) != n:
+def webhook_rows(ledger):
+    """An explicit refund always wins over a historical import with the same payment ID."""
+    url = "https://baristore-supporters.barismertdemirci.workers.dev/receipts?after="
+    receipts = {}
+    for r in ledger.get("coffees", []):
+        if r["public"] is True and r["paid"] is True:
+            key = int(r["id"])
+            if key <= 0 or key in receipts:
+                raise ValueError
+            receipts[key] = dict(id=key, amount=r["amount"], currency=r["currency"], stamp=r["stamp"],
+                                 anonymous=int(r.get("anonymous", True)), refunded=0)
+    cursor = 0
+    for _ in range(500):
+        page = api(url + str(cursor), "COFFEE_READ_TOKEN")
+        batch = page["receipts"]
+        if page["schema"] != 1 or not isinstance(batch, list) or len(batch) > 200:
             raise ValueError
-        yield from page["data"]
-        if n >= int(page["last_page"]):
-            return
-    raise ValueError
+        for r in batch:
+            if type(r["id"]) is not int or r["id"] <= cursor or r["refunded"] not in (0, 1):
+                raise ValueError
+            cursor = r["id"]
+            receipts[cursor] = r
+        if len(batch) < 200:
+            break
+    else:
+        raise ValueError
+    for key, r in receipts.items():
+        if r["refunded"] or str(key) in ledger.get("excludeCoffee", []):
+            continue
+        name = ledger.get("coffeeNames", {}).get(str(key), "").strip()
+        if r["anonymous"] != 0 or not name or "@" in name or name.casefold() in ("anonymous", "someone", "guest"):
+            user, name = "anonymous:" + str(key), "Anonymous"
+        else:
+            user = "coffee:" + name
+        stamp = dt.datetime.fromtimestamp(r["stamp"], dt.timezone.utc).isoformat()
+        yield "coffee:"+str(key), user, name, stamp, Decimal(str(r["amount"])), r["currency"]
 
 
-def rows(gh, bmc, ledger, visibility):
+def sponsor_rows(gh, ledger):
     public, recurring = set(), set()
     for r in gh:
         if r["privacyLevel"] != "PUBLIC" or not r["sponsorEntity"]:
@@ -80,21 +108,6 @@ def rows(gh, bmc, ledger, visibility):
         login = p["login"]
         if login in public and p["paid"] is True and (ledger.get("replaceOneTime") or login in recurring):
             yield "payment:"+p["id"], "gh:"+login, login, p["date"], Decimal(str(p["usd"])), "USD"
-    for r in bmc:
-        if str(r["support_visibility"]) != visibility or str(r["is_refunded"]).lower() not in ("0","false"):
-            continue
-        name = (r.get("supporter_name") or "").strip()
-        # Never link an anonymous receipt to a named account, even by alias.
-        flags = [str(r[k]).lower() for k in ("is_anonymous", "support_is_anonymous", "anonymous") if k in r]
-        anonymous = (not name or name.casefold() in ("anonymous","someone","guest") or
-                     any(f not in ("0","false") for f in flags) or "@" in name)
-        if anonymous:
-            name = "Anonymous"
-            identity = "anonymous:" + str(r["support_id"])
-        else:
-            identity = "coffee:" + str(r.get("supporter_id") or name)
-        amount = Decimal(str(r["support_coffee_price"])) * int(r["support_coffees"])
-        yield "coffee:"+str(r["support_id"]), identity, name, r["support_created_on"], amount, r["support_currency"].upper()
 
 
 def rank(events, now, aliases, rates):
@@ -148,10 +161,7 @@ def build():
         events = verified_payments(json.load(sys.stdin, parse_float=Decimal))
     elif not sys.argv[1:]:
         ledger = json.loads(os.environ.get("PAYMENTS_JSON") or "{}")
-        visibility = os.environ["COFFEE_PUBLIC_FLAG"]
-        if visibility not in ("0","1"):
-            raise ValueError
-        events = rows(github(), coffees(), ledger, visibility)
+        events = itertools.chain(sponsor_rows(github(), ledger), webhook_rows(ledger))
     else:
         raise ValueError
     data = rank(events, dt.datetime.now(dt.timezone.utc), ledger.get("aliases",{}), ledger.get("usdRates",{}))
