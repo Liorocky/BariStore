@@ -53,6 +53,9 @@ python3 docs/modules/pack.py module.json Work.bsm
 
 | Goal | Start here |
 | --- | --- |
+| Write your own code | [Run a sample program](runtime.md) |
+| Supply modified builds | [IPA builds](runtime.md#supply-a-processed-ipa) |
+| Require a provider login | [Private downloads](reference.md#offer-a-private-download-alpha4) |
 | Offer several names | [Name picker](examples/rename.json) |
 | Show a feature for one app | [Target an app](reference.md#configure-installation) |
 | List apps or share news | [Catalog](reference.md#list-apps-in-the-catalog) · [News](examples/collection.json) |

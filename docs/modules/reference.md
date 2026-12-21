@@ -16,6 +16,7 @@ An app listing is optional. A news feed, a language pack or one install option c
 | language | A name and strings dictionary. See [the Italian example](examples/italiano.json) for the complete navigation allowlist. Select the pack under Language. Account, permission and signing text stays under host control. |
 | commands | A dictionary from a simple lower-case command name to settings, sources, featured, folder, news or requests. Declare the respective feature too. |
 | settings | Boolean switches for declared features such as news, folder or processor. Installation choices stay on the app page. |
+| ownAppsOnly | Set to `true` to show install controls and alternative installers only for your direct `featured` offers with a `bundleID`. Local files and other catalogs do not qualify, even for the same ID. You can also use `targets` to narrow this list. Requires alpha.4 or later. |
 | targets | An optional list of original IPA bundle IDs. It limits the installation controls and alternative installer to matching apps. |
 | installOptions | Up to 16 app-specific switches or pickers, each with its own title and default. |
 | processor | A fixed request for rename (string), icon (true to use the module PNG), increased_memory or remove_extensions (booleans). |
@@ -87,11 +88,11 @@ Use `installOptions` to define a switch or a picker without adding anything to t
 
 For a switch use `changes` and a boolean default. For a picker use 2–12 `choices` with a label and changes per choice. Zero means Off, 1 selects the first choice. Omitting the default starts off. The user can change either kind of control under Advanced before approving the installation. Pick a unique lowercase option ID starting with a letter. Digits and underscores are allowed. Option-level `targets` can further narrow the package's target list. Both lists use exact original IDs. The host rechecks the actual IPA before it applies any changes, independently of the custom signing ID.
 
-Supported changes are `rename`, `icon`, `remove_extensions` and `increased_memory`. The `entitlements` form above requests the same memory capability. The host accepts only that verified operation and checks the profile. Modules cannot execute arbitrary signing code, add unapproved entitlements or obtain a signing key. A request is not a guarantee that Apple will grant the capability.
+Standard changes are `rename`, `icon`, `remove_extensions` and `increased_memory`. The `entitlements` form above requests the same memory capability. See [program outputs](runtime.md#what-an-installation-can-request) for resources, Info.plist, build selection and other profile flags. Modules cannot execute arbitrary signing code, add unapproved entitlements or obtain a signing key. A request is not a guarantee that Apple will grant the capability.
 
 BariStore owns the review sheet, signing and installation. Even a default-on change requires explicit review. It has no access to the original archive, profiles, signing material, logs or other module data. A conflict in even one field blocks the combination. A revision change invalidates a pending approval. Accepted options belong to the installed app for later re-signing. The module itself does not rerun on refresh.
 
-The sandbox in this alpha supports a small integer decision function, not arbitrary binary transformations. Export `accept(i32) -> i32`. Input bit 0 means Remove Extensions, bit 1 means Increased Memory Limit. Returning 1 allows the declared patch. Other results, a trap or a timeout stop it. Only type, function, export and code sections are allowed. No memory, imports, DOM or host callbacks. The code must fit 32 KiB. BariStore runs it in a disposable worker with a 1.2 second deadline. [The example](examples/sandbox.json) accepts every input. Its WebAssembly text is `(module (func (export "accept") (param i32) (result i32) i32.const 1))`. WebKit support on an actual device is still unverified.
+Use the [JSON runtime](runtime.md) for custom programs. Without a runtime declaration, the original integer decision function remains available. Export `accept(i32) -> i32`. Input bit 0 means Remove Extensions, bit 1 means Increased Memory Limit. Returning 1 allows the declared patch. Other results, a trap or a timeout stop it. Only type, function, export and code sections are allowed. No memory, imports, DOM or host callbacks. The code must fit 32 KiB. BariStore runs it in a disposable worker with a 1.2 second deadline. [The example](examples/sandbox.json) accepts every input. Its WebAssembly text is `(module (func (export "accept") (param i32) (result i32) i32.const 1))`. WebKit support on an actual device is still unverified.
 
 ## Exchange data with a cooperating app
 
@@ -136,3 +137,31 @@ The optional signature.json contains Base64 key and signature fields. Sign the e
 A repository serves `{"schema":1,"modules":[{"id":"org.example.labels","name":"Labels","url":"https://example.org/Labels.bsm","sha256":"…"}]}`. Supply the full lowercase SHA-256 of the archive. Each entry is checked again when downloaded. Users can add a repository by URL. The proposed community repository is separate and has not been published.
 
 Removing a module deletes its package, preferences and access preferences. Installed apps, applied app options, explicitly imported sources and files already delivered to another app are independent user data. Remove those separately if necessary.
+
+## Offer a private download (alpha.4)
+
+Use a signed module. Each protected release needs its own HTTPS endpoint. The listing is visible to everyone. Your server decides who can download the IPA.
+
+```json
+{
+  "name": "Field Notes",
+  "bundleID": "org.example.notes",
+  "version": "1.0",
+  "ipa": "https://example.org/releases/notes/1",
+  "account": true,
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
+Put this object in `featured`. Replace the placeholder hash with the lowercase SHA-256 of your finished IPA. Use a plain path without query parameters. Never include account information or credentials in the module.
+
+1. BariStore asks before opening your endpoint with `?challenge=<hex>` in the browser. Sign the user in on your site, for example with an email link. Show the app and version. Require explicit confirmation and check access before granting the download. Do not approve on GET.
+2. Store the challenge against that account and release for at most ten minutes. Prevent cross-site request forgery, avoid third-party scripts, suppress referrer leakage and never log the challenge or verifier. The user returns to BariStore and taps Download.
+3. The same path receives a JSON POST with one field, `verifier`. Hash its ASCII value using SHA-256. Atomically consume the matching approved challenge for this exact release. Deny expired, reused or unmatched requests with HTTP 403.
+4. Respond with HTTP 200, Content-Length and the exact IPA bytes (up to 16 GiB). No redirects, chunked transfer or compression. BariStore checks the hash, ZIP and original bundle ID before signing.
+
+BariStore never receives the browser session. A normal download needs a new approval. If the user chooses **Sign in and remember**, the POST also contains `"remember":true`. Your server may return a read-only, revocable download grant in the `BariStore-Session` header (32–256 URL-safe letters, digits, underscores or hyphens). Never return a password or a general account token. Issue a separate grant per user, module and provider, with an expiry of at most 30 days.
+
+For later downloads BariStore asks before sending the grant as an Authorization Bearer header with JSON `{}` to the same hostname over HTTPS. Check the requested release on every download. Redirects are refused. A 401 or 403 clears the grant. BariStore keeps one grant per module in a private local file bound to its publisher and host. **Disconnect provider** clears the local grant. It does not log out of the browser or invalidate a remote session. Support revocation on your site.
+
+Private builds use the same host and protocol. External installers are unavailable for protected releases. If a pinned IPA is cleared, install it again from the provider. The catalog listing itself is public.

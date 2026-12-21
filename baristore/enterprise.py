@@ -278,6 +278,9 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
             entitlements["application-identifier"] = "%s.%s" % (ent.team, ent.app_id if ent.one_app() else ids[b.dir])
             profile = ent.data
         entitlements["com.apple.developer.team-identifier"] = ent.team
+        if opts.effects and b.dir == main.dir:
+            from . import modules
+            modules.profile_effects(opts, main.id, entitlements)
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
     try:
         chain = install.chain_for(ent.info)

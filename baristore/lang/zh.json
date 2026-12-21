@@ -1028,5 +1028,10 @@
  "Community Modules": "社区模块",
  "Module": "模块",
  "Module repositories": "模块仓库",
- "Module sources": "模块来源"
+ "Module sources": "模块来源",
+ "Provider sign-in": "登录提供商",
+ "Sign in to download this app.": "请登录以下载此应用。",
+ "Private downloads cannot be shared.": "无法共享私人下载。",
+ "App resources": "应用资源",
+ "Disconnect provider": "断开提供商连接"
 }

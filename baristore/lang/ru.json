@@ -1133,5 +1133,10 @@
  "Community Modules": "Модули сообщества",
  "Module": "Модуль",
  "Module repositories": "Репозитории модулей",
- "Module sources": "Источники модулей"
+ "Module sources": "Источники модулей",
+ "Provider sign-in": "Вход на сайт поставщика",
+ "Sign in to download this app.": "Войдите, чтобы скачать приложение.",
+ "Private downloads cannot be shared.": "Нельзя делиться частными загрузками.",
+ "App resources": "Ресурсы приложения",
+ "Disconnect provider": "Отключить поставщика"
 }

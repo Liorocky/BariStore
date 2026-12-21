@@ -1091,5 +1091,10 @@
  "Community Modules": "Módulos da comunidade",
  "Module": "Módulo",
  "Module repositories": "Repositórios de módulos",
- "Module sources": "Fontes de módulos"
+ "Module sources": "Fontes de módulos",
+ "Provider sign-in": "Acesso ao provedor",
+ "Sign in to download this app.": "Entre para baixar este app.",
+ "Private downloads cannot be shared.": "Não é possível compartilhar downloads privados.",
+ "App resources": "Recursos do app",
+ "Disconnect provider": "Desconectar provedor"
 }

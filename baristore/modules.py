@@ -27,7 +27,7 @@ KEY = r"[a-z][a-z0-9_]{0,31}"
 COMMUNITY = "https://raw.githubusercontent.com/barismd/BariStore-Modules/main/catalog.json"
 SUPPORT = "https://raw.githubusercontent.com/barismd/BariStore/lists/supporters.json"
 FIELDS = {"apiVersion", "id", "name", "author", "version", "updateURL", "icon", "sources", "featured", "news",
-          "settings", "targets", "installOptions", "processor", "renameChoices", "conflicts", "destination", "folder", "commands", "language", "wasm", "requests"}
+          "settings", "runtime", "preferences", "ownAppsOnly", "targets", "installOptions", "processor", "renameChoices", "conflicts", "destination", "folder", "commands", "language", "wasm", "requests"}
 OPS = {"rename", "increased_memory", "remove_extensions", "icon"}
 FEATURES = {"sources", "featured", "news", "processor", "destination", "folder", "commands", "language", "requests"}
 LOCK = threading.RLock()
@@ -101,15 +101,55 @@ def targets(obj):
             links.identifier(label(v, 180))
 
 
+# Developer programs propose data. Only the host edits the package or signs it.
+EFFECTS = {"resources", "info", "entitlements"}
+OUTPUTS = OPS | EFFECTS | {"build"}
+PROFILE_FLAGS = {"com.apple.developer.kernel.extended-virtual-addressing", "com.apple.developer.game-center",
+                 "com.apple.developer.networking.wifi-info", "com.apple.developer.networking.multicast"}
+
+
+def validate_effect(k, value):
+    require(isinstance(value, dict) and 0 < len(value) <= 16)
+    if k == "info":
+        for key, v in value.items():
+            if key == "UIUserInterfaceStyle":
+                require(v in ("Light", "Dark", "Automatic"))
+            else:
+                require(key in ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace",
+                                "UIRequiresFullScreen", "UIStatusBarHidden", "UISupportsDocumentBrowser")
+                        and type(v) is bool)
+    elif k == "resources":
+        require(sum(len(v.encode()) for v in value.values() if isinstance(v, str)) <= 32768)
+        for name, text in value.items():
+            require(re.fullmatch(r"(?:[A-Za-z0-9_-]{1,32}\.lproj/)?[A-Za-z0-9_-]{1,64}\.(?:txt|json|csv|strings)", name)
+                    and not name.lower().endswith("infoplist.strings") and isinstance(text, str) and "\0" not in text)
+            if name.endswith(".json"):
+                json.loads(text, object_pairs_hook=unique)
+        require(len(set(x.casefold() for x in value)) == len(value))
+    else:
+        require(k == "entitlements" and value.keys() <= PROFILE_FLAGS and all(type(v) is bool for v in value.values()))
+
+
 def patch_options(m, changes):
     """Resolve only signing operations the host knows how to verify."""
     require(isinstance(changes, dict) and changes)
     result = dict(changes)
     if "entitlements" in result:
         ent = result.pop("entitlements")
-        require(isinstance(ent, dict) and set(ent) == {MEMORY} and ent[MEMORY] is True and "increased_memory" not in result)
-        result["increased_memory"] = True
+        require(isinstance(ent, dict) and ent)
+        ent = dict(ent)
+        if MEMORY in ent:
+            require(ent.pop(MEMORY) is True and "increased_memory" not in result)
+            result["increased_memory"] = True
+        if ent:
+            result["entitlements"] = ent
     for k, v in result.items():
+        if k == "build":
+            require(m.get("ownAppsOnly") and label(v, 40))
+            continue
+        if k in EFFECTS:
+            validate_effect(k, v)
+            continue
         require(k in OPS)
         if k == "rename":
             require(label(v).strip() == v)
@@ -136,7 +176,11 @@ def controls(m):
         choices = []
         if "changes" in opt:
             require("choices" not in opt)
-            choices.append(dict(label="", changes=patch_options(m, opt["changes"])))
+            changes = opt["changes"]
+            if changes == {} and m.get("runtime", {}).get("outputs"):
+                choices.append(dict(label="", changes={}))
+            else:
+                choices.append(dict(label="", changes=patch_options(m, changes)))
         else:
             rows = opt.get("choices")
             require(isinstance(rows, list) and 2 <= len(rows) <= 12)
@@ -153,6 +197,16 @@ def controls(m):
 
 def matches(obj, original):
     return not obj.get("targets") or original in obj["targets"]
+
+
+def applies(record, original, origin):
+    manifest = record["manifest"]
+    if not matches(manifest, original):
+        return False
+    if not manifest.get("ownAppsOnly"):
+        return True
+    return enabled(record, "featured") and any(
+        a["key"] == origin and a["bundle_id"] == original for a in offers(manifest))
 
 
 def folder_matches(entry, ids):
@@ -182,7 +236,28 @@ def validate(m):
             elif key == "requests":
                 require(item in ("pairing", "certificate", "apps"))
             elif isinstance(item, dict) and key == "featured":
-                require({"name", "ipa"} <= set(item) <= {"name", "ipa", "category", "bundleID", "version"})
+                require({"name", "ipa"} <= set(item) <= {"name", "ipa", "category", "bundleID", "version", "account", "sha256", "builds"})
+                if "builds" in item:
+                    builds = item["builds"]
+                    require("bundleID" in item and isinstance(builds, list) and 1 <= len(builds) <= 12)
+                    for build in builds:
+                        require(isinstance(build, dict) and set(build) == {"label", "ipa", "sha256"})
+                        label(build["label"], 40)
+                        address(build["ipa"])
+                        require(re.fullmatch(r"[0-9a-f]{64}", build["sha256"]))
+                    require(len({x["label"].casefold() for x in builds}) == len(builds))
+                if "sha256" in item:
+                    require("bundleID" in item and re.fullmatch("[0-9a-f]{64}", item["sha256"]))
+                if "account" in item:
+                    require(item.get("account") is True and "bundleID" in item and
+                            re.fullmatch("[0-9a-f]{64}", item.get("sha256", "")))
+                    u = urllib.parse.urlsplit(address(item["ipa"]))
+                    require(u.geturl() == item["ipa"] and not u.query and
+                            re.fullmatch(r"[a-z0-9.-]+", u.hostname) and re.fullmatch(r"/[A-Za-z0-9_./-]+", u.path))
+                    for build in item.get("builds", []):
+                        b = urllib.parse.urlsplit(address(build["ipa"]))
+                        require(b.geturl() == build["ipa"] and not b.query and b.netloc == u.netloc and
+                                re.fullmatch(r"/[A-Za-z0-9_./-]+", b.path))
                 if "bundleID" in item:
                     links.identifier(label(item["bundleID"], 180))
                 if "category" in item:
@@ -218,12 +293,13 @@ def validate(m):
             label(text)
     ids = [entry["bundleID"] for entry in m.get("featured", []) if isinstance(entry, dict) and "bundleID" in entry]
     require(len(set(ids)) == len(ids))
+    require(type(m.get("ownAppsOnly", False)) is bool and (not m.get("ownAppsOnly") or ids))
     options = controls(m)
     for k, v in m.get("settings", {}).items():
         require((k in FEATURES and k in m or k == "processor" and options or k in m.get("processor", {})) and type(v) is bool)
     for k, v in m.get("commands", {}).items():
-        require(k not in ("constructor", "prototype") and re.fullmatch(KEY, k) and v in ("settings", "sources", "featured", "folder", "news", "requests"))
-        require(v == "settings" or v in m)
+        require(k not in ("constructor", "prototype") and re.fullmatch(KEY, k) and v in ("settings", "sources", "featured", "folder", "news", "requests", "run"))
+        require(v == "settings" or v in m or v == "run" and "runtime" in m)
     if "language" in m:
         lang = m["language"]
         require(isinstance(lang, dict) and set(lang) == {"name", "strings"})
@@ -235,25 +311,48 @@ def validate(m):
                           "Shortcuts", "Settings", "Language", "About", "See all", "Recommended", "Back", "Games"))
             label(v, 48)
             require(not set("<>&") & set(v))
+    if "preferences" in m:
+        prefs = m["preferences"]
+        require("runtime" in m and isinstance(prefs, dict) and 1 <= len(prefs) <= 16)
+        for key, pref in prefs.items():
+            require(re.fullmatch(KEY, key) and key not in ("constructor", "prototype") and
+                    isinstance(pref, dict) and set(pref) == {"title", "default"})
+            label(pref["title"])
+            require(type(pref["default"]) is bool)
+    if "runtime" in m:
+        runtime = m["runtime"]
+        require(isinstance(runtime, dict) and set(runtime) == {"abi", "outputs"} and "wasm" in m)
+        require(runtime["abi"] == "json-1" and isinstance(runtime["outputs"], list)
+                and len(runtime["outputs"]) <= len(OUTPUTS) and set(runtime["outputs"]) <= OUTPUTS)
+        require(options and runtime["outputs"] or "run" in m.get("commands", {}).values())
     if "wasm" in m:
         raw = base64.b64decode(m["wasm"], validate=True)
-        require(options and len(raw) <= 32768 and raw.startswith(b"\0asm\1\0\0\0"))
-        # No memory, imports, tables, globals, start, data or custom sections.
+        require((options or m.get("runtime")) and len(raw) <= (131072 if m.get("runtime") else 32768) and raw.startswith(b"\0asm\1\0\0\0"))
+        # The JSON ABI can have one bounded, non-shared memory. No imports or start section.
+        def number(pos):
+            n = 0
+            for shift in range(0, 35, 7):
+                require(pos < len(raw))
+                octet = raw[pos]
+                pos += 1
+                n |= (octet & 127) << shift
+                if octet < 128:
+                    return n, pos
+            raise ValueError("Invalid program.")
+        memory = False
         p = 8
         while p < len(raw):
-            require(raw[p] in (1, 3, 7, 10))
-            p += 1
-            size = shift = 0
-            while True:
-                require(p < len(raw) and shift < 28)
-                b = raw[p]
-                p += 1
-                size |= (b & 127) << shift
-                if b < 128:
-                    break
-                shift += 7
+            kind = raw[p]
+            require(kind in (1, 3, 7, 10) or "runtime" in m and kind in (0, 5, 6, 11, 12))
+            size, p = number(p + 1)
+            if kind == 5:
+                require(not memory and raw[p:p+2] == bytes([1, 1]))
+                initial, pos = number(p + 2)
+                maximum, end = number(pos)
+                require(end == p + size and 1 <= initial <= maximum <= 16)
+                memory = True
             p += size
-        require(p == len(raw))
+        require(p == len(raw) and memory == ("runtime" in m))
     return m
 
 
@@ -338,6 +437,9 @@ def digest(data):
 def inspect(data, old=None):
     try:
         m, key = unpack(data)
+        require(key or not any(isinstance(x, dict) and x.get("account") for x in m.get("featured", [])))
+        require(key or ("build" not in m.get("runtime", {}).get("outputs", []) and not any(
+            "build" in choice["changes"] for field in controls(m) for choice in field["choices"])))
     except Exception:
         raise ValueError("Invalid module or signature.") from None
     if old:
@@ -345,7 +447,9 @@ def inspect(data, old=None):
         require(m["id"] == prev["id"] and version(m["version"]) > version(prev["version"]), "Not a newer version.")
         require(key == old["key"], "The signing key changed.")
     settings = {k:v for k,v in m.get("settings", {}).items() if k in FEATURES and k != "requests"}
-    return {"manifest": m, "key": key, "hash": digest(data), "settings": settings,
+    preferences = {k: (old or {}).get("preferences", {}).get(k, v["default"])
+                   for k, v in m.get("preferences", {}).items()}
+    return {"manifest": m, "key": key, "hash": digest(data), "settings": settings, "preferences": preferences,
             "revoked": m.get("settings", {}).get("requests") is False, "enabled": True}
 
 
@@ -358,11 +462,16 @@ def offers(m):
         bid = item["bundleID"]
         key = "module:" + m["id"] + ":" + bid
         v = dict(source_url="module:" + m["id"], source=m["name"], app_name=item["name"],
-                 version=item.get("version",""), channel="", date="", size=0, url=item["ipa"], sha256="")
+                 version=item.get("version",""), channel="", date="", size=0, url=item["ipa"], sha256=item.get("sha256", ""))
         from . import store
-        v["offer"] = store.offer_id(key, v)
+        if item.get("account"):
+            v.update(account=True, sha256=item["sha256"])
+        versions = [v] + [dict(v, channel=x["label"], url=x["ipa"], sha256=x["sha256"])
+                          for x in item.get("builds", [])]
+        for release in versions:
+            release["offer"] = store.offer_id(key, release)
         result.append(dict(key=key, bundle_id=bid, name=item["name"], category=item.get("category", "other"),
-                           developer=m["author"], icon="", module=m["id"], versions=[v]))
+                           developer=m["author"], icon="", module=m["id"], versions=versions))
     return result
 
 
@@ -532,6 +641,12 @@ class Manager:
                 elif op == "toggle":
                     require(type(val) is bool)
                     write(path(mid, "module.json"), dict(r, enabled=val))
+                elif op == "disconnect":
+                    disconnect(mid)
+                elif op == "preference":
+                    k = req["key"]
+                    require(k in r.get("preferences", {}) and type(val) is bool)
+                    write(path(mid, "module.json"), dict(r, preferences={**r["preferences"], k: val}))
                 elif op == "setting":
                     k = req["key"]
                     require(k in r["settings"] and type(val) is bool)
@@ -540,19 +655,21 @@ class Manager:
                     require(r["manifest"].get("requests") and type(val) is bool)
                     write(path(mid, "module.json"), dict(r, revoked=val))
                 elif op == "program":
-                    require(active(mid)["settings"].get("processor", True) and controls(r["manifest"]))
+                    active(mid)
+                    require((r["settings"].get("processor", True) and controls(r["manifest"])) or
+                            (enabled(r, "commands") and "runtime" in r["manifest"]))
                     return {"program": r["manifest"]["wasm"]}
                 elif op == "plan":
-                    return {"plan": self.plan(req["selected"], req["original"])}
+                    return {"plan": self.plan(req["selected"], req["original"], req.get("origin", ""))}
                 else:
                     raise ValueError("Unknown module operation.")
             if op != "model":
                 self.change()
             return {"model": model(), "rev": self.rev, "updates": dict(self.updates)}
 
-    def plan(self, selected, original):
+    def plan(self, selected, original, origin=""):
         links.identifier(label(original, 180))
-        require(isinstance(selected, list) and 0 < len(selected) <= 64)
+        require(isinstance(selected, list) and 0 < len(selected) <= 64 and len(json.dumps(selected)) <= 160000)
         ids = [row["id"] for row in selected]
         require(len(set(ids)) == len(ids))
         changes, owners = {}, {}
@@ -560,33 +677,235 @@ class Manager:
             mid, values = row["id"], row["values"]
             r = active(mid)
             m = r["manifest"]
-            require(matches(m, original) and r["settings"].get("processor", True))
+            require(applies(r, original, origin) and r["settings"].get("processor", True))
             require(not set(ids).intersection(m.get("conflicts", [])), "These modules cannot run together.")
             fields = {c["id"]: c for c in controls(m) if matches(c, original)}
             require(isinstance(values, dict) and values and values.keys() <= fields.keys())
+            if "runtime" in m:
+                output = row.get("output", {})
+                require(isinstance(output, dict) and output.keys() <= set(m["runtime"]["outputs"]))
+                require(output or any(fields[k]["choices"][v-1]["changes"] for k,v in values.items()
+                                      if type(v) is int and 0 < v <= len(fields[k]["choices"])))
+                require(len(json.dumps(output).encode()) <= 65536)
+                for k, v in (patch_options(m, output) if output else {}).items():
+                    require(k not in changes, "These modules change the same option.")
+                    changes[k], owners[k] = v, mid
+            else:
+                require("output" not in row)
             for key, index in values.items():
                 variants = fields[key]["choices"]
                 require(type(index) is int and 0 < index <= len(variants))
                 for k, v in variants[index-1]["changes"].items():
                     require(k not in changes, "These modules change the same option.")
                     changes[k], owners[k] = v, mid
-        return {"changes": changes, "owners": owners, "rev": self.rev, "original": original, "selected": selected}
+        if "build" in changes:
+            release = build_offer(origin, owners["build"], changes["build"])
+            changes["build"] = dict(label=release["channel"], host=urllib.parse.urlsplit(release["url"]).hostname,
+                                    sha256=release["sha256"], offer=release["offer"])
+        require(changes and len(json.dumps(changes)) <= 160000, "Module stopped.")
+        return {"changes": changes, "owners": owners, "rev": self.rev, "origin": origin, "original": original, "selected": selected}
 
 
-def approved_options(manager, req, opts, original):
+def build_offer(origin, owner, name):
+    require(origin.startswith("module:" + owner + ":"))
+    app = offered(origin)
+    require(app and active(owner)["key"] and active(owner)["manifest"].get("ownAppsOnly"))
+    release = next((v for v in app["versions"] if v["channel"] == name), None)
+    require(release and release["sha256"], "This version is no longer offered.")
+    return release
+
+
+def selected_build(manager, req, entry, version):
+    """Recompute the provider selection before any network request, then again before signing."""
+    if not req or not req.get("processors"):
+        return version
+    with LOCK:
+        plan = manager.plan(req["processors"], entry["bundle_id"], entry["key"] if entry.get("module") else "")
+        require(plan == req.get("approval"), "Review the module changes again.")
+        build = plan["changes"].get("build")
+        if not build:
+            return version
+        release = build_offer(entry["key"], plan["owners"]["build"], build["label"])
+        require(release["offer"] == build["offer"])
+        return dict(release)
+
+
+def approved_options(manager, req, opts, original, origin=""):
     """Bind the approved patch to the actual IPA before signing changes its ID."""
     if not req or not req.get("processors"):
         return opts
     from . import icons
     with LOCK:
-        plan = manager.plan(req["processors"], original)
+        plan = manager.plan(req["processors"], original, origin)
         require(req.get("approval") == plan, "Review the module changes again.")
         for k, v in plan["changes"].items():
             if k == "icon":
                 r = active(plan["owners"][k])
                 v = icons.save_custom_icon(base64.b64decode(r["manifest"]["icon"]))
-            setattr(opts, k, v)
+            if k == "build":
+                continue
+            if k in EFFECTS:
+                mid = plan["owners"][k]
+                record_data = dict(field=k, value=v, original=original, origin=origin, package=active(mid)["hash"])
+                token = digest(json.dumps(record_data, sort_keys=True).encode())
+                write(path(mid, "approved", token + ".json"), record_data)
+                opts.effects[k] = [mid, token]
+            else:
+                setattr(opts, k, v)
     return opts
+
+
+def effects(opts, original):
+    """Reload reviewed data, never a program, when refreshing. Missing/disabled modules contribute nothing."""
+    result = {}
+    with LOCK:
+        if not config()["enabled"]:
+            return result
+        for k, ref in opts.effects.items():
+            require(k in EFFECTS and isinstance(ref, list) and len(ref) == 2)
+            mid, token = ref
+            require(re.fullmatch("[a-f0-9]{64}", token))
+            r = record(mid)
+            if not r or not r["enabled"] or not r["settings"].get("processor", True):
+                continue
+            data = state.read_json(path(mid, "approved", token + ".json"))
+            if not data or data["package"] != r["hash"]:
+                continue
+            require(digest(json.dumps(data, sort_keys=True).encode()) == token and data["field"] == k
+                    and data["original"] == original and applies(r, original, data["origin"]))
+            validate_effect(k, data["value"])
+            result[k] = data["value"]
+    return result
+
+
+def apply_resources(ipa, main, opts):
+    patches = effects(opts, main.id)
+    if "info" in patches:
+        main.info = {**main.info, **patches["info"]}
+        ipa.write_info(main.dir, main.info)
+    if not patches.get("resources"):
+        return
+    paths = {p.casefold(): p for p in ipa.files}
+    for name, text in patches.get("resources", {}).items():
+        target = main.dir + "/" + name
+        require(paths.get(target.casefold(), target) == target and name.casefold() != main.executable.casefold())
+        if "/" in name:
+            require(target.rsplit("/", 1)[0].casefold() not in paths)
+        old = ipa.files.get(target)
+        require(not old or not (old.symlink or old.mode & 0o111 or old.streamed))
+        ipa.put(target, text.encode())
+
+
+def profile_effects(opts, original, entitlements):
+    if opts.effects:
+        for key, enabled_flag in effects(opts, original).get("entitlements", {}).items():
+            if enabled_flag:
+                require(entitlements.get(key) is True, "Signing profile does not grant " + key)
+            else:
+                entitlements.pop(key, None)
+
+
+def disconnect(mid):
+    try:
+        os.unlink(path(check_id(mid), "provider.json"))
+    except FileNotFoundError:
+        pass
+
+
+def private_download(app, key, v):
+    """Authorize one signed catalog release in the browser. Never receive account credentials."""
+    import tempfile
+    from . import store
+    revision = app.modules.rev
+    mid = key.split(":")[1]
+    def check():
+        require(not app.cancelled.is_set() and app.modules.rev == revision and
+                v in (offered(key) or {}).get("versions", []) and active(mid)["key"], "Review the module changes again.")
+    check()
+    url = address(v["url"])
+    u = urllib.parse.urlsplit(url)
+    identity = active(mid)["key"]
+    session_path = path(mid, "provider.json")
+    saved = state.read_json(session_path, keep=False) or {}
+    session = saved.get("token") if (saved.get("host") == u.hostname and saved.get("key") == identity
+                                     and saved.get("expires", 0) > time.time()) else None
+    if session:
+        require(re.fullmatch("[A-Za-z0-9_-]{32,256}", session))
+        answer = app.ask("choice", "Provider sign-in", mid + " · " + u.hostname,
+                         ["Download", "Sign in again", "Cancel"])
+        if answer == "Sign in again":
+            disconnect(mid)
+            session = None
+        else:
+            require(answer == "Download", "Cancelled.")
+    remember = False
+    if not session:
+        answer = app.ask("choice", "Provider sign-in", mid + "\n" + u.hostname +
+                         "\nSign in on this site to authorize a download. Never enter your Apple ID.",
+                         ["Open website", "Sign in and remember", "Cancel"])
+        require(answer in ("Open website", "Sign in and remember"), "Cancelled.")
+        remember = answer == "Sign in and remember"
+    check()
+    ips = socket.getaddrinfo(u.hostname, 443, type=socket.SOCK_STREAM)
+    require(ips and all(ipaddress.ip_address(a[4][0]).is_global and not ipaddress.ip_address(a[4][0]).is_multicast for a in ips))
+    headers = {"Content-Type": "application/json"}
+    payload = {}
+    if session:
+        headers["Authorization"] = "Bearer " + session
+    else:
+        verifier = os.urandom(32).hex()
+        expires = time.monotonic() + 600
+        require(app.open_app(url + "?challenge=" + digest(verifier.encode())), "Cannot open the website.")
+        require(app.ask("choice", "Provider sign-in", "Finish signing in at " + u.hostname +
+                        ". Return here to download the app.", ["Download", "Cancel"]) == "Download", "Cancelled.")
+        check()
+        require(time.monotonic() < expires, "Authorization expired.")
+        payload["verifier"] = verifier
+        if remember:
+            payload["remember"] = True
+    grant = None
+    c = http.client.HTTPSConnection(u.hostname, timeout=60, context=ssl.create_default_context())
+    c._create_connection = lambda *args, **kw: socket.create_connection((ips[0][4][0], 443), 60)
+    directory = state.path("ipas")
+    os.makedirs(directory, exist_ok=True)
+    progress = app.downloading()
+    temp = None
+    try:
+        check()
+        c.request("POST", u.path, json.dumps(payload), headers)
+        with c.getresponse() as res:
+            if session and res.status in (401, 403):
+                disconnect(mid)
+            if remember:
+                grant = res.getheader("BariStore-Session")
+                require(not grant or re.fullmatch("[A-Za-z0-9_-]{32,256}", grant))
+            require(res.status == 200, "The provider did not authorize the download.")
+            size = int(res.getheader("Content-Length") or 0)
+            require(0 < size <= 16 << 30 and not res.getheader("Transfer-Encoding"), "Invalid download size.")
+            h, done = hashlib.sha256(), 0
+            with tempfile.NamedTemporaryFile(dir=directory, suffix=".part", delete=False) as f:
+                temp = f.name
+                while done < size:
+                    require(not app.cancelled.is_set() and revision == app.modules.rev, "Cancelled.")
+                    chunk = res.read(min(1 << 20, size - done))
+                    require(chunk, "Incomplete download.")
+                    f.write(chunk)
+                    h.update(chunk)
+                    done += len(chunk)
+                    progress(done, size)
+        require(h.hexdigest() == v["sha256"] and store.whole_zip(temp), "Invalid provider download.")
+        with LOCK:
+            check()
+            if grant:
+                write(session_path, dict(token=grant, host=u.hostname, key=identity, expires=time.time()+2592000))
+            final = temp[:-5] + ".ipa"
+            os.replace(temp, final)
+            temp = None
+            return final
+    finally:
+        c.close()
+        if temp:
+            os.unlink(temp)
 
 
 def destination(app, req):
@@ -602,6 +921,7 @@ def destination(app, req):
     share = None
     try:
         if req.get("path"):
+            require(not r["manifest"].get("ownAppsOnly"))
             app._received(req["path"])
             require(os.path.isfile(req["path"]) and not os.path.islink(req["path"]) and req["path"].endswith(".ipa"))
             if m_targets := r["manifest"].get("targets"):
@@ -611,7 +931,8 @@ def destination(app, req):
             url = share.url()
         else:
             source, item = app.selected(req["key"], req["version"], req["offer"])
-            require(matches(r["manifest"], (source or {}).get("bundle_id")))
+            require(applies(r, (source or {}).get("bundle_id"), source["key"] if source and source.get("module") else ""))
+            require(not item.get("account"))
             url = address(item["url"])
         require(app.open_app(d["scheme"] + "://install?url=" + urllib.parse.quote(url, safe="")), "Cannot open the app.")
         if share:

@@ -1037,6 +1037,8 @@ class App:
         """For the install sheet's App ID choice: how many extensions a store
         app has, and how many of them Remove extensions takes out."""
         _, v = self.selected(key, index, expected)
+        if v.get("account"):
+            raise TaskError("Sign in to download this app.")
         if v.get("copy"):
             return {"extensions": 0, "removable": 0}       # a LiveContainer copy has none
         extensions, removable = bundle.extension_counts(store.ipa_names(v))
@@ -1511,9 +1513,17 @@ class App:
 
     def install_version(self, key, index, opts, reuse, signer="", expected=None, review=None):
         entry, v = self.selected(key, index, expected)
+        if review and entry.get("module"):
+            from . import modules
+            v = modules.selected_build(self.modules, review, entry, v)
         job = self.job(signer)
         started = time.monotonic()
-        ipa_path = self.fetch(v)
+        if entry.get("module") and v.get("account"):
+            from . import modules
+            self.online()
+            ipa_path = modules.private_download(self, key, v)
+        else:
+            ipa_path = self.fetch(v)
         self.selected(key, index, expected)
         log("install: downloaded in %.1f s" % (time.monotonic() - started))
         if entry.get("module") or review:
@@ -1521,13 +1531,14 @@ class App:
             original = bundle.peek(ipa_path).id
             if entry.get("module") and original != entry["bundle_id"]:
                 raise TaskError("This version is no longer offered.")
-            opts = modules.approved_options(self.modules, review, opts, original)
+            opts = modules.approved_options(self.modules, review, opts, original,
+                                            entry["key"] if entry.get("module") else "")
         e = Installed(original_id=entry["bundle_id"], name=v.get("app_name") or entry["name"], version=v["version"],
-                      source_url=v["url"],
+                      source_url="" if entry.get("module") and v.get("sha256") else v["url"],
                       ipa_path=ipa_path, icon_url=entry["icon"], store_key=entry["key"], origin=v["source_url"],
                       channel=v["channel"], version_date=v.get("date", ""))
         opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, v.get("copy") or "",
-                               opts.main_profile, opts.keep_id, opts.rename)
+                               opts.main_profile, opts.keep_id, opts.rename, opts.effects)
         reuse = replacing(e, reuse)
         done = self.sign_and_install(job, ipa_path, opts, reuse, e)
         return done + self.finish(job)
@@ -1689,9 +1700,9 @@ class App:
                         "iOS refused %s with its extensions on the main profile." % entry.name, options)
         if pick == each:
             return install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy, False,
-                                   opts.keep_id, opts.rename)
+                                   opts.keep_id, opts.rename, opts.effects)
         if pick == without:
-            return install.Options(True, opts.increased_memory, opts.icon, opts.copy, keep_id=opts.keep_id, rename=opts.rename)
+            return install.Options(True, opts.increased_memory, opts.icon, opts.copy, keep_id=opts.keep_id, rename=opts.rename, effects=opts.effects)
         return None
 
     def _authorize_handoff(self, entry):
@@ -2363,6 +2374,8 @@ class App:
         itself (livecontainer://install?url=). iOS lets an app open only one
         other app at a time, so both cannot be sent."""
         app, v = self.selected(key, index, expected)
+        if v.get("account"):
+            raise TaskError("Private downloads cannot be shared.")
         source = next((s for s in store.sources() if s["url"] == v["source_url"]), None)
         listed = None
         if source:

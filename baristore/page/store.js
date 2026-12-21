@@ -441,7 +441,7 @@ function lcOnDevice() {
     || (S.device_apps || []).some((d) => isLc(d.bundle_id) || d.name === "LiveContainer");
 }
 // Not on LiveContainer's own pages, its copies' (com.kdt.LiveContainer2, 3) too.
-function hasLiveContainer(app) { return !isLc(app?.bundle_id) && lcOnDevice(); }
+function hasLiveContainer(app) { return !app?.versions?.some(v=>v.account) && !isLc(app?.bundle_id) && lcOnDevice(); }
 /** The install button: Update or Install again when the new build goes over an installed one. */
 function installLabel(app, version, opts) {
   if (hasLiveContainer(app)) return t("Install on device");

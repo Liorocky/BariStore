@@ -67,22 +67,23 @@ class Options:
     keeps the identifier it has)."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
-                 keep_id=False, rename=""):
+                 keep_id=False, rename="", effects=None):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
         self.rename = clean_name(rename)
+        self.effects = dict(effects) if isinstance(effects, dict) else {}
         self.copy = copy if copy in LIVECONTAINER_COPIES else ""
         self.main_profile, self.keep_id = main_profile, keep_id
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
-                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id, "rename": self.rename}
+                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id, "rename": self.rename, **({"effects": self.effects} if self.effects else {})}
 
     @classmethod
     def of(cls, d):
         d = d if isinstance(d, dict) else {}
         text = lambda k: d.get(k) if isinstance(d.get(k), str) else ""
         return cls(d.get("remove_extensions") is True, d.get("increased_memory") is True, text("icon"), text("copy"),
-                   d.get("main_profile") is True, d.get("keep_id") is True, text("rename"))
+                   d.get("main_profile") is True, d.get("keep_id") is True, text("rename"), d.get("effects"))
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
@@ -143,7 +144,7 @@ class Installed:
         refresh): its own, and Increased Memory Limit kept once it has it."""
         o = self.options
         return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
-                       o.main_profile, o.keep_id, o.rename)
+                       o.main_profile, o.keep_id, o.rename, o.effects)
 
 
 def custom_identifier(typed, team):
@@ -519,6 +520,9 @@ def read_ipa(ipa_path, opts, team, status, progress):
     if opts.copy:
         bundle.livecontainer_copy(ipa, opts.copy, team)
     main = ipa.main_app()
+    if opts.effects:
+        from . import modules
+        modules.apply_resources(ipa, main, opts)
     if opts.rename:
         bundle.rename_app(ipa, main, opts.rename)
     if opts.icon:
@@ -636,6 +640,9 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
             entitlements.pop(INCREASED_MEMORY, None)
         entitlements["application-identifier"] = "%s.%s" % (team, app_id)
         entitlements["com.apple.developer.team-identifier"] = team
+        if opts.effects and b.dir == main.dir:
+            from . import modules
+            modules.profile_effects(opts, main.id, entitlements)
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
     # Bundle names alone are not proof of origin. Before embedding the
     # private key, let the host check the user's grant for this exact IPA.

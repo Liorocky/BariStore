@@ -8,6 +8,7 @@ const moduleIcon = m => m.icon ? `<img class="micon" alt="" src="data:image/png;
 const modTitle = r => `<bdi>${esc(r.manifest.name)}</bdi>${r.key ? "" : ` <small class="mwarn">${t("Unsigned")}</small>`}`;
 const moduleLabels = () => ({processor:t("IPA processing"), sources:t("Sources"), featured:t("Featured"), news:t("News"),
   destination:t("Other Installs"), commands:t("Shortcuts"), folder:t("My Apps"), language:t("Language"),
+  build:"IPA",info:"Info.plist",resources:t("App resources"),entitlements:"Entitlements",
   rename:t("Rename App"), icon:t("App icon"), increased_memory:t("Increased Memory Limit"), remove_extensions:t("Remove extensions"),
   requests:t("App access"), apps:t("My Apps"), pairing:t("Pairing"), certificate:t("Certificates")});
 async function moduleCall(op, args={}, redraw=true) {
@@ -40,7 +41,10 @@ VIEWS.module = p => {
     ${toggleRow("mod:toggle:"+m.id,modTitle(r),esc(m.author)+" · "+ver(m.version),r.enabled,false,moduleIcon(m))}
     ${navRow(`moduleDetails('${m.id}')`,sq("shield",COLOURS.green),t("Permissions"))}
     ${m.requests?.length&&r.revoked?toggleRow("mod:access:"+m.id,t("App access"),"",false,false,sq("shield",COLOURS.blue)):""}</div>
+    ${m.featured?.some(x=>x.account)?`<div class="card">${navRow(`moduleCall('disconnect',{id:'${m.id}'})`,"",t("Disconnect provider"))}</div>`:""}
     ${settings.length ? lab(t("Settings"))+`<div class="card">${settings.map(([k,v])=>toggleRow("mod:setting:"+m.id+":"+k,moduleLabels()[k],"",v,false)).join("")}</div>`:""}
+    ${m.preferences ? `<div class="card">${Object.entries(m.preferences).map(([k,v])=>toggleRow("mod:preference:"+m.id+":"+k,esc(v.title),"",r.preferences[k],false)).join("")}</div>`:""}
+    ${hasFeature(r,"commands") ? `<div class="card">${Object.keys(m.commands).filter(k=>m.commands[k]==="run").map(k=>navRow(`runModuleCommand('${m.id}','${k}')`,"",esc(k))).join("")}</div>`:""}
     ${features.length ? lab(t("Actions"))+`<div class="card">${features.map(k=>navRow(`moduleFeature('${m.id}','${k}')`,"",moduleLabels()[k])).join("")}</div>`:""}
     <div class="card ics mgroup">${m.updateURL ? navRow(`reviewModule({id:'${m.id}',url:moduleById('${m.id}').manifest.updateURL})`,sq("update",COLOURS.blue),t("Update")):""}
     ${navRow(`removeModule('${m.id}')`,sq("trash",COLOURS.red),t("Remove module"))}</div>`);
@@ -96,8 +100,11 @@ function risks(r) {
   if(m.destination)high.push(t("Can send an IPA to another app.")+" "+m.destination.scheme+"://");
   if(r.sandbox)high.push(t("Runs a calculation in an isolated worker."));
   const fields=new Set(r.controls.flatMap(c=>c.choices.flatMap(v=>Object.keys(v.changes))));
+  for(const k of m.runtime?.outputs||[])fields.add(k);
   for(const k of fields) high.push(t("Can request changes to {0}.",moduleLabels()[k]));
   if(m.sources)regular.push(t("Can request to add sources.")+" "+m.sources.join(" · "));
+  for(const host of new Set((m.featured||[]).filter(x=>x.account).map(x=>new URL(x.ipa).hostname)))
+    high.push(t("Provider sign-in")+" · "+host);
   if(m.featured)regular.push(t("Can offer apps for installation."));
   if(m.news)regular.push(t("Can publish news."));
   if(m.folder)regular.push(t("Can group apps in My Apps."));
@@ -137,7 +144,10 @@ function moduleSteps(steps) {
       if(result.ok) {await loadCatalog();next();}
     }else if(key==="command"){
       const r=moduleById(val[0]);
-      if(hasFeature(r,"commands") && Object.hasOwn(r.manifest.commands,val[1]))moduleFeature(val[0],r.manifest.commands[val[1]]);
+      if(hasFeature(r,"commands") && Object.hasOwn(r.manifest.commands,val[1])){
+        const action=r.manifest.commands[val[1]];
+        if(action==="run")await runModuleCommand(val[0],val[1]);else moduleFeature(val[0],action);
+      }
       else toast(t("Module disabled."),true);
     }else await actShown("link",{window:WINDOW,link:{kind:key,parts:[val]}});
   };
@@ -216,11 +226,14 @@ function renameApp(){
     ok:t("Done"),check:()=>{name=document.getElementById("renameField").value.trim();return true;},
     run:()=>{o.rename=name;render();},other:o.rename?{label:t("Reset"),run:()=>{o.rename="";render();}}:null});
 }
+const moduleOrigin = app => app?.module ? app.key : "";
+const moduleApplies = (r,app) => (!r.manifest.targets||r.manifest.targets.includes(app.bundle_id)) &&
+  (!r.manifest.ownAppsOnly || (hasFeature(r,"featured") && r.offers.some(a=>a.key===moduleOrigin(app)&&a.bundle_id===app.bundle_id)));
 function installGroups(p) {
   const original=pageApp(p)?.bundle_id;
   if(!original)return [];
   const matches=x=>!x.targets||x.targets.includes(original);
-  return activeModules().filter(r=>r.settings.processor!==false&&matches(r.manifest))
+  return activeModules().filter(r=>r.settings.processor!==false&&moduleApplies(r,pageApp(p)))
     .map(r=>({r,fields:r.controls.filter(matches)})).filter(g=>g.fields.length);
 }
 function currentValues(p,r){
@@ -282,13 +295,28 @@ function processorRows(p){
     }).join("")}</div>`;
   }).join("");
 }
-// The only WASM export receives a bit mask. No imports, memory, DOM, sockets or host callbacks.
-async function moduleProgram(id,bits) {
+async function runModuleCommand(id,command){
+  const r=moduleById(id),revision=mods.rev;
+  if(!hasFeature(r,"commands")||r.manifest.commands[command]!=="run")return;
+  const result=await moduleProgram(id,0,{event:"command",command,preferences:r.preferences});
+  if(mods.rev!==revision||typeof result?.message!=="string"||result.message.length>2000)
+    return toast(t("Module stopped."),true);
+  inform({title:r.manifest.name,html:`<div class="mbox">${esc(result.message)}</div>`});
+}
+// Code and data stay in a disposable worker. Only bounded JSON crosses this boundary.
+async function moduleProgram(id,bits,input=null) {
   const data=await moduleCall("program",{id});
   if(!data)throw Error();
   const script=`onmessage=async e=>{try{
     const {instance}=await WebAssembly.instantiate(Uint8Array.from(atob(e.data.code),c=>c.charCodeAt(0)),{});
-    postMessage(instance.exports.accept(e.data.bits)===1);
+    if(!e.data.input)return postMessage(instance.exports.accept(e.data.bits)===1);
+    const {memory,run}=instance.exports, bytes=new TextEncoder().encode(JSON.stringify(e.data.input));
+    if(bytes.length>32768)throw Error();
+    new Uint8Array(memory.buffer).set(bytes);
+    const n=run(bytes.length);
+    if(!Number.isInteger(n)||n<2||n>32768)throw Error();
+    const out=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(new Uint8Array(memory.buffer,0,n)));
+    postMessage(out&&typeof out==="object"&&!Array.isArray(out)?out:false);
   }catch{postMessage(false)}}`;
   const url=URL.createObjectURL(new Blob([script],{type:"text/javascript"}));
   let worker,timer;
@@ -296,9 +324,9 @@ async function moduleProgram(id,bits) {
     worker=new Worker(url);
     return await new Promise(resolve=>{
       timer=setTimeout(()=>resolve(false),1200);
-      worker.onmessage=e=>resolve(e.data===true);
+      worker.onmessage=e=>resolve(input?e.data:e.data===true);
       worker.onerror=()=>resolve(false);
-      worker.postMessage({code:data.program,bits});
+      worker.postMessage({code:data.program,bits,input});
     });
   }finally{clearTimeout(timer);worker?.terminate();URL.revokeObjectURL(url);}
 }
@@ -314,18 +342,35 @@ function reviewInstall(app,o,then){
     };
     if(!o.processors.length)return proceed();
     if(incompatible(o.processors))return inform({title:t("Incompatible modules")});
-    const plan=(await moduleCall("plan",{id:o.processors[0].id,selected:o.processors,original:app.bundle_id}))?.plan;
+    const started=performance.now();
+    for(const row of o.processors){
+      const r=moduleById(row.id);
+      if(!r.manifest.runtime)continue;
+      const result=await moduleProgram(row.id,0,{event:"install",bundleID:app.bundle_id,
+        version:app.versions?.[p.v]?.version||app.version||"",build:app.versions?.[p.v]?.channel||"",
+        values:row.values,preferences:r.preferences,options:{removeExtensions:!!o.remove_extensions,increasedMemory:!!o.increased_memory}});
+      if(!result?.changes||cur()!==p||startRev!==mods.rev||performance.now()-started>4000)
+        return toast(t("Module stopped."),true);
+      row.output=result.changes;
+    }
+    const plan=(await moduleCall("plan",{id:o.processors[0].id,selected:o.processors,original:app.bundle_id,origin:moduleOrigin(app)}))?.plan;
     if(!plan||cur()!==p)return;
     if(plan.rev!==startRev)return toast(t("Review the module changes again."),true);
     const {owners,changes}=plan;
     const describe=(v,k)=>k==="icon"?t("App icon"):typeof v==="boolean"?(v?t("On"):t("Off")):v||app.name;
+    const detail=(k,v)=>{
+      if(k==="build")return `<p>${esc(v.label)} · ${esc(v.host)}</p><div class="linkurl">SHA-256 · ${esc(v.sha256)}</div>`;
+      if(typeof v==="object")return Object.entries(v).map(([name,value])=>
+        `<p><bdi>${esc(name)}</bdi> → <bdi>${esc(typeof value==="boolean"?value?t("On"):t("Off"):value)}</bdi></p>`).join("");
+      return `<p>${esc(describe(o[k],k))} → ${k==="icon"?moduleIcon(moduleById(owners[k]).manifest):esc(describe(v,k))}</p>`;
+    };
     const html=`<div class="mbox">${Object.keys(changes).map(k=>`<div class="mpatch">
        <div class="muted small">${esc(moduleById(owners[k]).manifest.name)}</div>
-       <b>${moduleLabels()[k]}</b><p>${esc(describe(o[k],k))} → ${k==="icon"?moduleIcon(moduleById(owners[k]).manifest):esc(describe(changes[k],k))}</p></div>`).join("")}</div>`;
+       <b>${moduleLabels()[k]}</b>${detail(k,changes[k])}</div>`).join("")}</div>`;
     ask({title:t("Review overrides"),message:t("Your global settings will stay the same."),html,ok:t("Continue"),run:async()=>{
       try{
         for(const {id} of o.processors){
-          if(moduleById(id).sandbox && !await moduleProgram(id,Number(!!o.remove_extensions)+2*Number(!!o.increased_memory)))throw Error();
+          if(moduleById(id).sandbox && !moduleById(id).manifest.runtime && !await moduleProgram(id,Number(!!o.remove_extensions)+2*Number(!!o.increased_memory)))throw Error();
         }
       }catch{return inform({title:t("Module stopped."),message:t("No changes were applied.")});}
       o.approval=plan;proceed();
@@ -333,8 +378,9 @@ function reviewInstall(app,o,then){
   });
 }
 function moduleTargets(app){
+  if(app?.versions?.some(v=>v.account))return [];
   const ids=new Set([...(S.installed||[]),...(S.device_apps||[])].flatMap(a=>[a.bundle_id,a.ipa_id||a.original_id]));
-  return activeModules("destination").filter(r=>!r.manifest.targets||r.manifest.targets.includes(app.bundle_id)).filter(({manifest:{destination:d}})=>
+  return activeModules("destination").filter(r=>moduleApplies(r,app)).filter(({manifest:{destination:d}})=>
     (d.all||[]).every(x=>ids.has(x)) && (!d.any?.length||d.any.some(x=>ids.has(x))) && !(d.absent||[]).some(x=>ids.has(x)));
 }
 const installWith=m=>m.destination.mode==="to"?t("Install to {0}",m.name):t("Install with {0}",m.name);

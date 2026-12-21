@@ -190,6 +190,169 @@ class Modules(unittest.TestCase):
         self.assertEqual(b.controls(b.validate(minimal)),[])
         self.assertEqual(b.offers(minimal),[])
 
+    def test_runtime_package_and_scoped_preferences(self):
+        with open(os.path.join(os.path.dirname(__file__), "../docs/modules/examples/edition.json")) as f:
+            manifest = json.load(f)
+        mid = manifest["id"]
+        manifest["preferences"] = {"work": {"title": "Work", "default": True}}
+        self.add(processor={}, settings={}, **manifest)
+        self.req("preference", id=mid, key="work", value=False)
+        self.assertFalse(b.active(mid)["preferences"]["work"])
+        self.assertEqual(self.req("program", id=mid)["program"], manifest["wasm"])
+        raw = base64.b64decode(manifest["wasm"])
+        with self.assertRaises(ValueError):
+            b.validate(dict(manifest, wasm=base64.b64encode(raw.replace(bytes([5,4,1,1,1,1]),
+                                                                        bytes([5,4,1,1,1,17]))).decode()))
+        row = dict(id=mid, values=dict(edition=1), output=dict(resources={"edition.txt":"Notes Edition"}))
+        original = manifest["targets"][0]
+        for output in [{"rename":"Undeclared"}, {"resources":{"../evil.txt":"unsafe"}},
+                       {"resources":{"Example.dylib":"bad"}}, {"resources":{"InfoPlist.strings":"hidden"}}]:
+            with self.assertRaises(ValueError):
+                self.m.plan([dict(row, output=output)], original)
+        plan = self.m.plan([row], original)
+        req = dict(approval=plan, processors=[row])
+        opts = b.approved_options(self.m, req, install.Options(), original)
+        opts = install.Options.of(json.loads(json.dumps(opts.json())))
+        path, root = state.path("src.ipa"), "Payload/A.app/"
+        info = dict(CFBundleExecutable="A", CFBundleIdentifier=original)
+        helpers.make_ipa(path, [(root+"Info.plist", plistlib.dumps(info), 0o644),
+                                (root+"A", helpers.macho(0x5000), 0o755)])
+        ipa, main = install.read_ipa(path, opts, "T", lambda *a:None, lambda *a:None)
+        target = state.path("output.ipa")
+        signing = bundle.Plan(helpers.identity()[0], {main.dir:bundle.Signing("org.custom.id",b"profile",{})})
+        ipa.write(bundle.sign(ipa, signing, target))
+        with zipfile.ZipFile(target) as z:
+            self.assertEqual(z.read(root+"edition.txt"), b"Notes Edition")
+        self.assertEqual(bundle.peek(target).id, "org.custom.id")
+        with zipfile.ZipFile(path) as z:
+            self.assertNotIn(root+"edition.txt", z.namelist())
+        with self.assertRaises(ValueError):
+            b.effects(opts, OTHER)
+        self.req("master", value=False)
+        self.assertEqual(b.effects(opts, original), {})
+        self.req("master", value=True)
+        self.req("remove", id=mid)
+        self.assertEqual(b.effects(opts, original), {})
+        self.assertFalse(os.path.exists(b.path(mid)))
+
+    def test_signing_contract(self):
+        flag = "com.apple.developer.game-center"
+        self.add(installOptions=[dict(id="game", title="Game", changes=dict(
+            info={"UIUserInterfaceStyle":"Dark"}, entitlements={flag:True}))])
+        rows = [dict(id=MID, values=dict(game=1))]
+        req = dict(approval=self.m.plan(rows, OTHER), processors=rows)
+        opts = b.approved_options(self.m, req, install.Options(), OTHER)
+        with self.assertRaises(ValueError):
+            b.profile_effects(opts, OTHER, {})
+        b.profile_effects(opts, OTHER, {flag:True})
+        for changes in [dict(info={"CFBundleIdentifier":"org.changed"}),dict(entitlements={"get-task-allow":True})]:
+            with self.assertRaises(ValueError):
+                b.patch_options({}, changes)
+
+    def test_provider_session_and_alternate_build(self):
+        data = package()
+        item = dict(name="Puzzle", ipa="https://example.org/demo", account=True, sha256="0"*64, bundleID=OTHER,
+                    builds=[dict(label="Custom", ipa="https://example.org/alt", sha256=b.digest(data))])
+        self.add(key=Ed25519PrivateKey.generate(), featured=[item])
+        row = b.offers(b.active(MID)["manifest"])[0]
+        first, v = row["versions"]
+        self.assertNotEqual(first["offer"], v["offer"])
+        self.assertEqual(v["channel"], "Custom")
+        token = os.urandom(24).hex()
+        with patch.object(b.socket,"getaddrinfo",return_value=[(0,0,0,0,("8.8.8.8",443))]), \
+             patch.object(b.http.client,"HTTPSConnection") as conn:
+            response = conn.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = data
+            response.getheader.side_effect = {"Content-Length":str(len(data)), "BariStore-Session":token}.get
+            self.a.ask.side_effect = ["Sign in and remember", "Download", "Download"]
+            rev = self.m.rev
+            b.private_download(self.a, row["key"], v)
+            self.assertEqual(rev, self.m.rev)
+            self.assertNotIn(token, json.dumps(b.model()))
+            b.private_download(self.a, row["key"], v)
+            self.assertEqual(self.a.open_app.call_count, 1)
+            self.assertEqual(conn.return_value.request.call_args.args[-1]["Authorization"], "Bearer "+token)
+            self.req("disconnect", id=MID)
+            self.assertFalse(os.path.exists(b.path(MID, "provider.json")))
+
+    def test_module_selects_approved_build(self):
+        item = dict(name="Puzzle", ipa="https://example.org/base", bundleID=OTHER,
+                    builds=[dict(label="Edition", ipa="https://example.org/edition", sha256="a"*64)])
+        opt = dict(id="edition", title="Choose edition", changes={"build":"Edition"})
+        self.add(key=Ed25519PrivateKey.generate(), featured=[item], ownAppsOnly=True, installOptions=[opt])
+        entry = b.offers(b.active(MID)["manifest"])[0]
+        rows = [dict(id=MID, values={"edition":1})]
+        plan = self.m.plan(rows, OTHER, entry["key"])
+        req = dict(approval=plan, processors=rows)
+        first, second = entry["versions"]
+        self.assertEqual(b.selected_build(self.m, req, entry, first), second)
+        self.assertEqual(plan["changes"]["build"]["sha256"], "a"*64)
+        with self.assertRaises(ValueError):
+            b.selected_build(self.m, req, dict(entry, module=""), first)
+        with self.assertRaises(ValueError):
+            b.selected_build(self.m, dict(req, approval={}), entry, first)
+        self.req("master", value=False)
+        with self.assertRaises(ValueError):
+            b.selected_build(self.m, req, entry, first)
+
+    def test_private_provider(self):
+        data = package()
+        item = dict(name="Puzzle", ipa="https://example.org/releases/demo", bundleID=OTHER,
+                    account=True, sha256=b.digest(data))
+        with self.assertRaises(ValueError):
+            self.add(featured=[item])
+        for bad in [dict(sha256="x"), dict(ipa=URL+"?token=bad"), dict(account=False)]:
+            with self.assertRaises(ValueError):
+                self.add(key=Ed25519PrivateKey.generate(), featured=[dict(item, **bad)])
+        self.add(key=Ed25519PrivateKey.generate(), featured=[item])
+        row = b.model()["items"][0]["offers"][0]
+        key, v = row["key"], row["versions"][0]
+        self.a.ask.return_value = "Cancel"
+        with self.assertRaises(ValueError):
+            b.private_download(self.a, key, v)
+        self.a.open_app.assert_not_called()
+        with patch.object(b.socket, "getaddrinfo", return_value=[(0,0,0,0,("127.0.0.1",443))]):
+            self.a.ask.return_value = "Open website"
+            with self.assertRaises(ValueError):
+                b.private_download(self.a, key, v)
+            self.a.open_app.assert_not_called()
+        with patch.object(b.socket, "getaddrinfo", return_value=[(0,0,0,0,("8.8.8.8",443))]), \
+             patch.object(b.http.client, "HTTPSConnection") as conn:
+            response = conn.return_value.getresponse.return_value.__enter__.return_value
+            response.getheader.side_effect = lambda k: str(len(data)) if k == "Content-Length" else None
+            for status, body in [(302,data), (403,data), (200,b"x"*len(data)), (200,data)]:
+                response.status = status
+                response.read.return_value = body
+                self.a.ask.side_effect = ["Open website", "Download"]
+                if status != 200 or body != data:
+                    with self.assertRaises(ValueError):
+                        b.private_download(self.a, key, v)
+                    self.assertEqual(os.listdir(state.path("ipas")), [])
+                    continue
+                path = b.private_download(self.a, key, v)
+                self.assertEqual(store.file_sha256(path), item["sha256"])
+                method, endpoint, raw, _ = conn.return_value.request.call_args.args
+                verifier = json.loads(raw)["verifier"]
+                self.assertEqual((method,endpoint), ("POST","/releases/demo"))
+                self.assertEqual(self.a.open_app.call_args.args[0], item["ipa"]+"?challenge="+b.digest(verifier.encode()))
+                self.assertNotIn(verifier, json.dumps(b.model()))
+
+    def test_own_apps_only(self):
+        item = dict(name="Puzzle", ipa=URL, bundleID=OTHER, category="games", version="1.2")
+        self.add(featured=[item], ownAppsOnly=True, settings=dict(featured=True))
+        origin = b.model()["items"][0]["offers"][0]["key"]
+        selected = [dict(id=MID, values=dict(rename=1))]
+        plan = self.m.plan(selected, OTHER, origin)
+        review = dict(processors=selected, approval=plan, origin=origin)
+        self.assertEqual(b.approved_options(self.m, review, install.Options(), OTHER, origin).rename, "First")
+        for key, bid in [("", OTHER), ("module:"+OTHER+":"+OTHER, OTHER), (origin, MID)]:
+            with self.assertRaises(ValueError):
+                b.approved_options(self.m, review, install.Options(), bid, key)
+        self.req("setting", id=MID, key="featured", value=False)
+        with self.assertRaises(ValueError):
+            self.m.plan(selected, OTHER, origin)
+
     def test_module_catalog_rechecks_origin(self):
         from baristore.app import App
         item = dict(name="Puzzle", ipa=URL, bundleID=OTHER, category="games", version="1.2")

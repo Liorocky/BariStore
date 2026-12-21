@@ -1028,5 +1028,10 @@
  "Community Modules": "コミュニティモジュール",
  "Module": "モジュール",
  "Module repositories": "モジュールリポジトリ",
- "Module sources": "モジュールのソース"
+ "Module sources": "モジュールのソース",
+ "Provider sign-in": "提供元にサインイン",
+ "Sign in to download this app.": "サインインしてこのアプリをダウンロードしてください。",
+ "Private downloads cannot be shared.": "非公開のダウンロードは共有できません。",
+ "App resources": "アプリのリソース",
+ "Disconnect provider": "提供元との連携を解除"
 }

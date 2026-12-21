@@ -1028,5 +1028,10 @@
  "Community Modules": "社群模組",
  "Module": "模組",
  "Module repositories": "模組儲存庫",
- "Module sources": "模組來源"
+ "Module sources": "模組來源",
+ "Provider sign-in": "登入供應商",
+ "Sign in to download this app.": "請登入以下載此 App。",
+ "Private downloads cannot be shared.": "無法分享私人下載。",
+ "App resources": "App 資源",
+ "Disconnect provider": "中斷供應商連線"
 }

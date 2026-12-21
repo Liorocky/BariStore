@@ -1135,5 +1135,10 @@
  "Community Modules": "وحدات المجتمع",
  "Module": "وحدة",
  "Module repositories": "مستودعات الوحدات",
- "Module sources": "مصادر الوحدات"
+ "Module sources": "مصادر الوحدات",
+ "Provider sign-in": "تسجيل الدخول لدى المزود",
+ "Sign in to download this app.": "سجّل الدخول لتنزيل هذا التطبيق.",
+ "Private downloads cannot be shared.": "لا يمكن مشاركة التنزيلات الخاصة.",
+ "App resources": "موارد التطبيق",
+ "Disconnect provider": "قطع الاتصال بالمزود"
 }

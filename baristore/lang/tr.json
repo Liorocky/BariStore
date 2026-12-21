@@ -1091,5 +1091,10 @@
  "Community Modules": "Topluluk modülleri",
  "Module": "Modül",
  "Module repositories": "Modül depoları",
- "Module sources": "Modül kaynakları"
+ "Module sources": "Modül kaynakları",
+ "Provider sign-in": "Sağlayıcıda oturum aç",
+ "Sign in to download this app.": "Bu uygulamayı indirmek için oturum açın.",
+ "Private downloads cannot be shared.": "Özel indirmeler paylaşılamaz.",
+ "App resources": "Uygulama kaynakları",
+ "Disconnect provider": "Sağlayıcı bağlantısını kes"
 }

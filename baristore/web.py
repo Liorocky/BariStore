@@ -654,7 +654,7 @@ def action(app, r, web):
                 return started("Sending", lambda a: modules.destination(a, r), retry=False, renew=False)
             if op == "transfer":
                 return started("Sending", lambda a: modules.transfer(a, r), retry=False, renew=False)
-            if app.busy() and op in ("commit", "remove", "setting", "master", "toggle", "update_all"):
+            if app.busy() and op in ("commit", "remove", "setting", "preference", "disconnect", "master", "toggle", "update_all"):
                 return {"ok": False, "message": BUSY}
             return {"ok": True, **app.modules.request(app, r)}
         if name == "check":
