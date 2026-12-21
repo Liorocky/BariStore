@@ -40,15 +40,20 @@ class Lists(unittest.TestCase):
         self.assertEqual(result["all"], ["Anonymous","Demo"])
 
     def test_sponsor_account(self):
-        viewer = dict(login="barismd", hasSponsorsListing=False)
+        viewer = dict(login="barismd", sponsorshipsAsMaintainer={"totalCount":0})
         profile = {"data":{"viewer":viewer}}
         with patch("build.api", return_value=profile) as ask:
             self.assertEqual(list(github()), [])
             ask.assert_called_once()
+            self.assertIn("activeOnly:false", ask.call_args.args[2]["query"])
+            viewer["sponsorshipsAsMaintainer"]["totalCount"] = None
+            with self.assertRaises(ValueError):
+                list(github())
+            viewer["sponsorshipsAsMaintainer"]["totalCount"] = 0
             viewer["login"] = "other"
             with self.assertRaises(ValueError):
                 list(github())
-        viewer.update(login="barismd", hasSponsorsListing=True)
+        viewer.update(login="barismd", sponsorshipsAsMaintainer={"totalCount":1})
         page = dict(nodes=[{"id":"a"}], pageInfo=dict(hasNextPage=False))
         with patch("build.api", side_effect=[profile,{"data":{"viewer":{"sponsorshipsAsMaintainer":page}}}]):
             self.assertEqual(list(github()), [{"id":"a"}])

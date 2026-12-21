@@ -30,13 +30,31 @@ def api(url, key, body=None):
                 raise
 
 
+def sponsor_query(stage, query, **variables):
+    result = api("https://api.github.com/graphql", "SPONSORS_TOKEN",
+                 {"query":query,"variables":variables})
+    if result.get("errors"):
+        # Do not log GraphQL messages, token scopes or response data.
+        errors = result["errors"]
+        denied = any(isinstance(e, dict) and e.get("type") in ("FORBIDDEN", "INSUFFICIENT_SCOPES")
+                     for e in errors)
+        print("GitHub Sponsors " + stage + (" permission denied." if denied else " query failed."), flush=True)
+        raise ValueError
+    return result["data"]["viewer"]
+
+
 def github():
-    # Avoid querying maintainer-only fields when the account has no listing.
-    profile = api("https://api.github.com/graphql", "SPONSORS_TOKEN",
-                  {"query": "query { viewer { login hasSponsorsListing } }"})
-    if profile.get("errors") or profile["data"]["viewer"]["login"].lower() != "barismd":
-        raise ValueError("Sponsor account unavailable")
-    if profile["data"]["viewer"]["hasSponsorsListing"] is False:
+    # Check all history, including expired and one-time support. A zero count
+    # needs no access to tier details or individual sponsor identities.
+    owner = sponsor_query("history", """query { viewer { login
+        sponsorshipsAsMaintainer(activeOnly:false,first:1) { totalCount } } }""")
+    if owner["login"].lower() != "barismd":
+        print("GitHub Sponsors account mismatch.", flush=True)
+        raise ValueError
+    count = owner["sponsorshipsAsMaintainer"]["totalCount"]
+    if type(count) is not int or count < 0:
+        raise ValueError
+    if count == 0:
         return
     cursor = None
     query = """query($after:String){
@@ -45,10 +63,7 @@ def github():
           sponsorEntity{... on User{login} ... on Organization{login}}}
         pageInfo{hasNextPage endCursor}}}}"""
     for _ in range(200):
-        page = api("https://api.github.com/graphql", "SPONSORS_TOKEN", {"query":query,"variables":{"after":cursor}})
-        if page.get("errors"):
-            raise ValueError
-        block = page["data"]["viewer"]["sponsorshipsAsMaintainer"]
+        block = sponsor_query("payments", query, after=cursor)["sponsorshipsAsMaintainer"]
         yield from block["nodes"]
         if not block["pageInfo"]["hasNextPage"]:
             return
