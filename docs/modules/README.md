@@ -64,3 +64,15 @@ python3 docs/modules/pack.py module.json Work.bsm
 | Share an update | [Signing and publishing](reference.md#sign-update-and-publish) |
 
 [All features and limits](reference.md)
+
+### Before you install
+
+1. Check the publisher and permissions. Unsigned modules need manual updates. A signature alone cannot tell you whether an app is safe.
+2. Review the changes. BariStore applies supported edits and signs the app. Modules cannot read your Apple ID, pairing record or private keys.
+3. Check the receiving app. Approve each certificate or pairing transfer separately. The recipient gets a real copy. **Permissions → Revoke access** stops future requests. It cannot retrieve files already shared.
+
+Use **Options → Modules → Enable modules** to pause everything without losing your settings.
+
+For a store, use [protected downloads](reference.md#offer-a-private-download). The listing stays public. Your site can offer a Return to BariStore link. The user taps Download and BariStore verifies approval over HTTPS. The link carries no login data.
+
+For a companion app, implement the [install handoff](reference.md#add-a-destination). BariStore can open the receiver's install URL after approval. A debugger companion can accept an IPA link this way. The interface does not provide an interactive debugging session or a general two-way message channel.

@@ -68,9 +68,7 @@
  "Name it after the app, then ⓘ › Add to Home Screen.": "Donnez-lui le nom de l’app, puis ⓘ › Sur l’écran d’accueil.",
  "Safe by design": "Sûr par conception",
  "<b>Your password stays on your device</b>It is never saved or sent: Apple's sign-in turns it into a one-time proof.": "<b>Votre mot de passe reste sur votre appareil</b>Il n’est jamais enregistré ni envoyé : la connexion d’Apple le transforme en une preuve à usage unique.",
- "<b>No BariStore server</b>No accounts, no analytics. BariStore talks only to Apple, an anisette server and your sources.": "<b>Aucun serveur BariStore</b>Ni compte, ni statistiques. BariStore ne communique qu’avec Apple, un serveur anisette et vos sources.",
  "<b>The anisette server never sees your Apple ID</b>It only supplies device-identity data. You can choose your own.": "<b>Le serveur anisette ne voit jamais votre identifiant Apple</b>Il fournit seulement des données d’identité de l’appareil. Vous pouvez choisir le vôtre.",
- "<b>Your keys stay with you</b>The pairing record and signing key stay in a-Shell's own folder.": "<b>Vos clés restent chez vous</b>L’enregistrement de jumelage et la clé de signature restent dans le dossier d’a-Shell lui-même.",
  "<b>Open source</b>BariStore is MIT licensed, a-Shell is BSD.": "<b>Open source</b>BariStore est sous licence MIT, a-Shell sous licence BSD.",
  "Do apps still expire after 7 days?": "Les apps expirent-elles toujours après 7 jours ?",
  "Yes, on a free Apple ID. Refresh all renews every app in seconds and keeps its data; the <a href=\"#shortcuts\" data-sc-go=\"refresh\">Refresh all Shortcut</a> can do it every day by itself.": "Oui, avec un identifiant Apple gratuit. Tout renouveler renouvelle chaque app en quelques secondes et garde ses données ; le <a href=\"#shortcuts\" data-sc-go=\"refresh\">raccourci Tout renouveler</a> peut le faire tout seul chaque jour.",
@@ -145,5 +143,9 @@
  "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "Dans Options → Modules, ajoutez des sources, personnalisez les installations, regroupez vos apps et ajoutez des raccourcis ou des traductions.",
  "Modules": "Modules",
  "Rename an app": "Renommer une app",
- "Choose a new name in Advanced before installing. The new name appears on your Home Screen.": "Choisissez un nom dans les options avancées avant l’installation. Il apparaîtra sur l’écran d’accueil."
+ "Choose a new name in Advanced before installing. The new name appears on your Home Screen.": "Choisissez un nom dans les options avancées avant l’installation. Il apparaîtra sur l’écran d’accueil.",
+ "Learn more…": "En savoir plus…",
+ "<b>No BariStore account</b>Optional providers handle sign-in on their own websites.": "<b>Sans compte BariStore</b>La connexion aux services facultatifs se fait sur leur site.",
+ "<b>Review module permissions</b>Modules cannot read your Apple ID, signing keys or pairing file. Check proposed changes before signing.": "<b>Vérifiez les autorisations</b>Les modules ne peuvent lire ni votre identifiant Apple, ni vos clés de signature, ni votre fichier de jumelage. Vérifiez les modifications avant la signature.",
+ "<b>You choose who receives files</b>Each module request to send a certificate or pairing file needs your approval. Only choose an app you trust.": "<b>Choisissez le destinataire</b>Chaque envoi de certificat ou de fichier de jumelage demandé par un module exige votre accord. Choisissez une app de confiance."
 }
