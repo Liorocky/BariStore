@@ -690,6 +690,12 @@ class App:
                                    lambda: bool(netinfo.wifi_joined()) or netinfo.cellular_up() is False, note)
             log("network: Airplane Mode is on (or Wi-Fi joined): the device's step")
             self.vpn_back()
+            self.check_cancel()
+            # A radio transition can reverse while the VPN reconnects.
+            # Wait for the requested route instead of starting a long search.
+            if not forced and netinfo.wifi_joined() is False and netinfo.cellular_up() is True:
+                log("network: mobile data returned while waiting for VPN")
+                continue
             try:
                 return self.device(airplane=True, force=forced)
             except (TaskError, session_mod.OpenError, OSError, TimeoutError) as e:
@@ -1068,7 +1074,7 @@ class App:
         url = url.strip().rstrip("/")
         if not url:
             state.save_settings({"anisette": ""})
-            return "Automatic: BariStore tries its servers in turn."
+            return "Automatic"
         if url not in anisette.servers() and url not in anisette.added():
             raise TaskError("Add the server first.")
         return self._choose_anisette(url)
@@ -1417,6 +1423,8 @@ class App:
             with self.lock:
                 self.i["setup"]["free"] = team.free
             log("apple: the team is %s" % ("a free one" if team.free else "a paid one"))
+        except portal_mod.HeadersUnavailable:
+            raise
         except portal_mod.PortalError as e:
             log("apple: whether the team is free is unknown (%s)" % e)
         return team

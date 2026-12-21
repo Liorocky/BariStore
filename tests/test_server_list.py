@@ -5,6 +5,8 @@ import os
 import shutil
 import sys
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from unittest.mock import Mock, patch
 
@@ -144,6 +146,99 @@ class Availability(unittest.TestCase):
                 identity._ask(None, {})
             ask.assert_called_once_with(None, "https://manual.example", {})
             get.assert_not_called()
+
+    def test_fallback_preferences_are_independent(self):
+        self.cache_list()
+        one, two = self.servers
+        with patch.object(ani, "refresh") as refresh:
+            self.assertEqual(list(ani.attempts(two)), [two, one])
+            state.save_settings({"fallback_auto": False})
+            refresh.reset_mock()
+            self.assertEqual(list(ani.attempts(two)), [two])
+            self.assertEqual(ani.fallbacks(two), [])
+            state.save_settings({"anisette": "https://pinned.example"})
+            self.assertEqual(list(ani.attempts(two)), ["https://pinned.example"])
+            refresh.assert_not_called()
+            state.save_settings({"fallback_manual": True})
+            self.assertEqual(list(ani.attempts(two)), ["https://pinned.example", one, two])
+            state.save_settings({"anisette": ""})
+            self.assertEqual(list(ani.attempts()), [one])
+
+    def test_waiting_portal_calls_share_one_failed_scan_then_recover(self):
+        # All three callers must have entered portal_headers before the first response.
+        urls = ["https://s%d.example" % i for i in range(9)]
+        gs = object.__new__(gsa.GrandSlam)
+        gs.recent = gs.failed_headers = None
+        gs.http = Mock()
+        gs.anisette = ani.Anisette(urls[0], {"client_info": "test"})
+        gs.anisette.adi_pb = b"existing"
+        entered = threading.Barrier(3, timeout=5)
+        lock = threading.Lock()
+
+        class Gate:
+            def __enter__(self):
+                entered.wait()
+                lock.acquire()
+
+            def __exit__(self, *args):
+                lock.release()
+
+        gs.anisette_lock = Gate()
+        down = Mock(ok=False, status=404)
+        refused = Mock(ok=True, status=200)
+        refused.json.return_value = {"result": "Error", "message": "private detail -45061"}
+        gs.http.post.side_effect = [down] + [refused] * 8
+        with patch.object(ani, "servers", return_value=urls), patch.object(ani, "refresh"):
+            with ThreadPoolExecutor(3) as pool:
+                pending = [pool.submit(gs.portal_headers) for _ in range(3)]
+                for future in pending:
+                    with self.assertRaises(RuntimeError) as error:
+                        future.result(timeout=10)
+                    self.assertIn("HTTP 404 × 1", str(error.exception))
+                    self.assertIn("no headers (-45061) × 8", str(error.exception))
+                    self.assertNotIn("private detail", str(error.exception))
+            self.assertEqual(gs.http.post.call_count, 9)
+            self.assertEqual(gs.anisette.adi_pb, b"existing")
+            gs.anisette_lock = lock
+            reply = Mock(ok=True, status=200)
+            reply.json.return_value = {"result": "Headers", "X-Apple-I-MD": "otp", "X-Apple-I-MD-M": "m"}
+            gs.http.post.side_effect = [reply]
+            self.assertEqual(gs.portal_headers().machine_id, "m")
+            self.assertEqual(gs.http.post.call_count, 10)
+
+    def test_retry_after_does_not_trigger_an_early_retry(self):
+        gs = object.__new__(gsa.GrandSlam)
+        gs.http, gs.base_headers = Mock(), Mock()
+        gs.http.post.return_value = Mock(status=429, ok=False, headers={"Retry-After": "120"})
+        with patch.object(gsa.time, "sleep") as pause, self.assertRaises(gsa.Stop):
+            gsa._post(gs, "https://example.invalid", {})
+        pause.assert_not_called()
+        gs.http.post.assert_called_once()
+
+    def test_login_discovery_503_has_one_global_retry(self):
+        self.cache_list()
+        with patch.object(ani, "advertised", return_value={"client_info": "test", "user_agent": "test"}), \
+                patch.object(gsa, "http_client") as client, patch.object(gsa.time, "sleep"):
+            client.return_value.get.return_value = Mock(status=503, ok=False)
+            with self.assertRaisesRegex(gsa.Other, "503"):
+                gsa.login("test@example.invalid", "", Mock(), Mock())
+            self.assertEqual(client.return_value.get.call_count, 2)
+            client.return_value.post.assert_not_called()
+
+    def test_pinned_404_never_retries_and_503_recovers_once(self):
+        state.save_settings({"anisette": self.servers[0]})
+        a = ani.Anisette(self.servers[0], {"client_info": "test"})
+        client = Mock()
+        good = Mock(status=200, ok=True)
+        good.json.return_value = {"result": "Headers", "X-Apple-I-MD": "otp", "X-Apple-I-MD-M": "m"}
+        client.post.side_effect = [Mock(status=404, ok=False), Mock(status=503, ok=False), good]
+        with patch.object(ani.time, "sleep") as pause:
+            with self.assertRaisesRegex(RuntimeError, "404"):
+                a._ask(client, {})
+            self.assertEqual(client.post.call_count, 1)
+            self.assertEqual(a._ask(client, {})["result"], "Headers")
+            pause.assert_called_once_with(1)
+            self.assertEqual(client.post.call_count, 3)
 
     def test_invalid_headers_are_not_saved(self):
         client = Mock()
