@@ -31,9 +31,16 @@ def api(url, key, body=None):
 
 
 def github():
+    # Avoid querying maintainer-only fields when the account has no listing.
+    profile = api("https://api.github.com/graphql", "SPONSORS_TOKEN",
+                  {"query": "query { viewer { login hasSponsorsListing } }"})
+    if profile.get("errors") or profile["data"]["viewer"]["login"].lower() != "barismd":
+        raise ValueError("Sponsor account unavailable")
+    if profile["data"]["viewer"]["hasSponsorsListing"] is False:
+        return
     cursor = None
     query = """query($after:String){
-      user(login:"barismd"){sponsorshipsAsMaintainer(activeOnly:false,first:100,after:$after){
+      viewer{sponsorshipsAsMaintainer(activeOnly:false,first:100,after:$after){
         nodes{id createdAt privacyLevel isOneTimePayment tier{monthlyPriceInCents}
           sponsorEntity{... on User{login} ... on Organization{login}}}
         pageInfo{hasNextPage endCursor}}}}"""
@@ -41,7 +48,7 @@ def github():
         page = api("https://api.github.com/graphql", "SPONSORS_TOKEN", {"query":query,"variables":{"after":cursor}})
         if page.get("errors"):
             raise ValueError
-        block = page["data"]["user"]["sponsorshipsAsMaintainer"]
+        block = page["data"]["viewer"]["sponsorshipsAsMaintainer"]
         yield from block["nodes"]
         if not block["pageInfo"]["hasNextPage"]:
             return
@@ -161,7 +168,20 @@ def build():
         events = verified_payments(json.load(sys.stdin, parse_float=Decimal))
     elif not sys.argv[1:]:
         ledger = json.loads(os.environ.get("PAYMENTS_JSON") or "{}")
-        events = itertools.chain(sponsor_rows(github(), ledger), webhook_rows(ledger))
+        events = []
+        failed = False
+        for provider, rows in (("Buy Me a Coffee", webhook_rows(ledger)),
+                               ("GitHub Sponsors", sponsor_rows(github(), ledger))):
+            try:
+                events.extend(rows)
+                print(provider + " checked.", flush=True)
+            except Exception as error:
+                status = getattr(error, "code", None)
+                reason = "HTTP %d" % status if isinstance(status, int) else type(error).__name__
+                print(provider + " unavailable (" + reason + ").", flush=True)
+                failed = True
+        if failed:
+            raise ValueError
     else:
         raise ValueError
     data = rank(events, dt.datetime.now(dt.timezone.utc), ledger.get("aliases",{}), ledger.get("usdRates",{}))

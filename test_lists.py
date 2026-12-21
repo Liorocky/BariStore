@@ -39,6 +39,20 @@ class Lists(unittest.TestCase):
         self.assertEqual(result["month"], ["Demo"])
         self.assertEqual(result["all"], ["Anonymous","Demo"])
 
+    def test_sponsor_account(self):
+        viewer = dict(login="barismd", hasSponsorsListing=False)
+        profile = {"data":{"viewer":viewer}}
+        with patch("build.api", return_value=profile) as ask:
+            self.assertEqual(list(github()), [])
+            ask.assert_called_once()
+            viewer["login"] = "other"
+            with self.assertRaises(ValueError):
+                list(github())
+        viewer.update(login="barismd", hasSponsorsListing=True)
+        page = dict(nodes=[{"id":"a"}], pageInfo=dict(hasNextPage=False))
+        with patch("build.api", side_effect=[profile,{"data":{"viewer":{"sponsorshipsAsMaintainer":page}}}]):
+            self.assertEqual(list(github()), [{"id":"a"}])
+
     def test_page(self):
         with patch("build.api",return_value={"errors":["no access"]}):
             with self.assertRaises(ValueError):list(github())
