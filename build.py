@@ -4,7 +4,7 @@ newest stable release on GitHub and its nightly where its project makes one,
 or, for Stremio, its own IPA as Stremio's source names it. The store reads
 this file instead of GitHub's API, which refused it past its rate limit.
 
-.github/workflows/altsource.yml runs it every hour and when this branch
+.github/workflows/altsource.yml runs it every 30 minutes and when this branch
 changes. What could not be asked keeps what the last apps.json had; a file
 that would not change is not written again.
 
@@ -82,7 +82,9 @@ def from_github(spec, cache):
     if repo not in cache:
         cache[repo] = get_json("https://api.github.com/repos/%s/releases?per_page=30" % repo,
                                "application/vnd.github+json")
-    releases = [r for r in cache[repo] if isinstance(r, dict)]
+    releases = cache[repo]
+    if not isinstance(releases, list) or not all(isinstance(r, dict) for r in releases):
+        raise ValueError("invalid GitHub release list")
     pattern = re.compile(spec["asset"])
 
     def asset_of(rel):
@@ -130,7 +132,7 @@ def from_stremio(app, previous):
 
 def build(config, previous, log=print):
     before = {text(a, "bundleIdentifier"): a for a in (previous or {}).get("apps", []) if isinstance(a, dict)}
-    cache, apps = {}, []
+    cache, apps, failed = {}, [], 0
     for spec in config["apps"]:
         app = {k: v for k, v in spec.items() if k not in ("github", "stremio", "minOSVersion")}
         bid = app["bundleIdentifier"]
@@ -138,7 +140,8 @@ def build(config, previous, log=print):
             stable, nightly = from_stremio(app, before.get(bid)) if spec.get("stremio") else \
                 from_github(spec["github"], cache)
         except (OSError, ValueError, KeyError, StopIteration, IndexError, TypeError) as e:
-            log("%s: %s; kept as it was" % (app["name"], e))
+            failed += 1
+            log("%s: %s (%s)" % (app["name"], type(e).__name__, "kept previous entry" if bid in before else "skipped"))
             if bid in before:
                 apps.append(before[bid])
             continue
@@ -156,6 +159,12 @@ def build(config, previous, log=print):
             app["releaseChannels"] = tracks
         app.setdefault("appPermissions", {"entitlements": [], "privacy": {}})
         apps.append(app)
+    if failed and failed == len(config["apps"]):
+        raise SystemExit("All upstream requests failed. Keeping the previous source.")
+    if previous and previous.get("apps") and not apps and config["apps"]:
+        raise SystemExit("No releases available. Keeping the previous source.")
+    if failed:
+        log("::warning::%d app lookups failed. See the build log." % failed)
     out = dict(config["source"])
     out["apps"] = apps
     out["news"] = config.get("news", [])
