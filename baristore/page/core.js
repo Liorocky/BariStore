@@ -372,7 +372,7 @@ function applyLanguage(code, catalog) {
 }
 function fill(text, args) { return args.length ? text.replace(/\{(\d)\}/g, (m, i) => args[+i] ?? m) : text; }
 function t(text, ...args) {
-  const v = LANG[text];
+  const v = moduleText(text) || LANG[text];
   return fill(typeof v === "string" && v ? v : text, args);
 }
 /** What BariStore says, translated: the whole text, else its pattern, else sentence by sentence. */
@@ -405,7 +405,7 @@ function translateText(text) {
   return parts.map((p, i) => i % 2 && p === " " && /[。！？]$/.test(parts[i - 1]) ? "" : p).join("");
 }
 function trOne(text) {
-  const v = LANG[text];
+  const v = moduleText(text) || LANG[text];
   if (typeof v === "string" && v) return v;
   for (const p of LANG_PATTERNS) {
     const m = p.re.exec(text);
@@ -490,6 +490,7 @@ function navRow(onclick, icon, label, value = "") {
  *  back and forth. */
 const pendingSettings = {};
 function toggled(id, value) {
+  if (id.startsWith("mod:")) return moduleToggle(id.split(":"), value);
   if (id.startsWith("opt:")) { cur().opts[id.slice(4)] = value; render(); return; }
   if (id.startsWith("page:")) { cur()[id.slice(5)] = value; render(); return; }
   if (id.startsWith("draft:")) { cur().draft[id.slice(6)] = value; return; }

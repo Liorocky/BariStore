@@ -247,6 +247,21 @@ def main(argv, restarted=False, kept=None):
     os.makedirs(state.home(), exist_ok=True)
     shortcut = leave_group_folder()
     command = argv[0] if argv else None
+    if command == "--safe-mode":
+        from . import modules
+        modules.safe_mode()
+        running = Running.load()
+        if running:
+            running.ask("api/action", {"action": "modules", "op": "master", "value": False, "safe": True})
+        command = None
+    if command in ("module", "action"):
+        if argv == ["module", "list"]:
+            from . import modules
+            for r in modules.listed():
+                say(r["manifest"]["id"] + " " + r["manifest"]["version"])
+            return 0
+        argv = ["open"] + argv
+        command = "open"
     if command in ("--version", "-V"):
         say("baristore %s" % VERSION)
         return 0

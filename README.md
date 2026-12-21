@@ -107,3 +107,7 @@ More: [BariStore Shortcuts](docs/shortcut.md) · [How it works](docs/how-it-work
 [Pairing in a-Shell](docs/pairing.md) · [About users on Minis & rootshell](docs/switching.md)
 
 MIT licence ([LICENSE](LICENSE)). Not affiliated with Apple.
+
+## Modules preview
+
+See the [module guide](docs/modules/README.md) for examples, permission boundaries, updates and recovery. Use `baristore --safe-mode` to disable modules without losing their individual settings.

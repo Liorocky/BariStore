@@ -32,6 +32,7 @@ async function poll() {
     }
     const wasSetup = S && needsSetup(), before = S;
     S = s;
+    if (s.modules_rev && s.modules_rev !== mods.rev) await moduleCall("model", {}, false);
     if (C.rev !== s.catalog_rev && !catalogAsk && !catalogRetry) loadCatalog();
     if (s.app_name) APP = s.app_name;
     const want = wantedLanguage();

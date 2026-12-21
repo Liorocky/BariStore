@@ -31,12 +31,13 @@ function srcList(p) {
       <button class="get${p.adding === s.url ? " loading" : ""}" data-url="${esc(s.url)}" ${p.adding ? "disabled" : ""} onclick="addSource(this.dataset.url)">${p.adding === s.url ? "" : t("Add")}</button></div>`).join("");
   return `${offlineNow() ? `<div class="notice" style="margin-top:14px">${offlineText()}</div>` : ""}${lab(t("Your sources") + (on.length ? " · " + on.length : ""))}<div class="card ics${grip ? " grips" : ""}" id="srcon">${onShown.map((s) => srcRow(s, grip)).join("")
       || `<div class="empty">${q ? t("No sources match.") : t("No sources.")}</div>`}</div>
+    ${moduleSourceRows(q)}
     ${offShown.length ? `${lab(t("Disabled sources") + " · " + off.length)}<div class="card ics">${offShown.map((s) => srcRow(s, false)).join("")}</div>
       ${foot(t("A disabled source stays here: it is not read and its apps are not shown. + enables it again."))}` : ""}
     ${suggested ? `${lab(t("Suggested"))}<div class="card ics">${suggested}</div>` : ""}`;
 }
 VIEWS.sources = (p) => pageHtml(t("Sources"), `
-    ${C.sources.length > 1 ? `<label class="searchbox">${ic("search")}<input type="search" autocomplete="off" autocorrect="off" spellcheck="false"
+    ${C.sources.length + activeModules("featured").length > 1 ? `<label class="searchbox">${ic("search")}<input type="search" autocomplete="off" autocorrect="off" spellcheck="false"
       placeholder="${t("Search sources")}" value="${esc(p.q || "")}" oninput="cur().q = this.value; morph($('#srclist'), srcList(cur()))"></label>` : ""}
     <div class="duo"><button class="btn sec" onclick="push({kind:'srcimport'})">${ic("import")}<span>${t("Import")}</span></button>
       <button class="btn sec" onclick="exportSources()" ${C.sources.length ? "" : "disabled"}>${ic("share")}<span>${t("Export")}</span></button></div>

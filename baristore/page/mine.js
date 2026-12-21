@@ -1,7 +1,7 @@
 "use strict";
 // ---------------------------------------------------------------- my apps
 const installedOf = (id) => (S.installed || []).find((x) => x.bundle_id === id);
-const updatesCount = () => (S.updates || []).length + (S.self_update ? 1 : 0);
+const updatesCount = () => moduleUpdates().length + (S.updates || []).length + (S.self_update ? 1 : 0);
 /** An installed app's row: its icon in a ring of the time it has left, its name, version and time left, Refresh. */
 let expiryTimer;
 function watchExpiry() {
@@ -32,8 +32,8 @@ VIEWS.home_apps = (p) => {
       ${sq("refresh", COLOURS.green)}<span class="grow t ell">${t("Refresh all")}</span></button>` : "";
   return `<div class="large"><h1>${t("My Apps")}</h1></div>${banner}
     <div class="card apps mine" style="margin-top:12px">${refresh}${batched(list, p, (i) => `<div class="li tap" data-id="${esc(i.bundle_id)}">${mineRow(i)}</div>`)
-      || `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`}${lcOnDevice() || S.lc_links?.length ? lcRow() : ""}</div>
-    ${list.length ? foot(t("Refresh extends the signature.") + " " + t("Touch and hold an app for more.")) : ""}
+      || `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`}${lcOnDevice() || S.lc_links?.length ? lcRow() : ""}${moduleFolders()}</div>
+    ${list.length ? foot(t("Touch and hold an app for more.")) : ""}
     ${S.setup.signed_in ? `<div class="card ics" style="margin-top:${list.length ? 14 : 24}px">${navRow("push({kind:'appids'})", sq("idc", COLOURS.teal), t("App IDs"),
       S.app_ids?.list && S.app_ids.free ? t("{0} of {1} left", S.app_ids.left, S.app_ids.max) : "")}</div>` : ""}`;
 };
@@ -125,9 +125,20 @@ VIEWS.lcapps = (p) => {
     `<button class="circ" onclick="addLcLink()" aria-label="${t("Add launch link")}">${ic("plus")}</button>`);
 };
 /** A row of an app's details: what it is, then its value. */
-const line = (k, v) => `<div class="li"><div class="grow muted">${k}</div><div class="small" style="max-width:62%;word-break:break-all;text-align:end">${v}</div></div>`;
+const line = (k, v) => `<div class="li"><div class="grow muted">${k}</div><div class="small" style="max-width:62%;overflow-wrap:anywhere;text-align:end">${v}</div></div>`;
+const versionLine = (value) => value ? line(t("Version"), ver(value)) : "";
+function showIdentifiers(ids) {
+  inform({ title: ids.length > 1 ? t("App IDs") : t("Identifier"),
+    html: ids.map((id) => `<div class="cmd"><code dir="ltr">${esc(id)}</code>
+      <button class="get" data-t="${esc(id)}" onclick="copyText(this.dataset.t)">${t("Copy")}</button></div>`).join("") });
+}
+function identifierRow(ids, label = ids.length > 1 ? t("App IDs") : "App ID") {
+  return `<button class="li tap" data-ids="${esc(JSON.stringify(ids))}" onclick="showIdentifiers(JSON.parse(this.dataset.ids))">
+    <span class="muted">${label}</span><span class="grow ell small" style="text-align:end">${ver(ids[0])}</span>
+    ${ids.length > 1 ? `<span class="small muted">+${ids.length - 1}</span>` : ""}${chev()}</button>`;
+}
 /** An app in LiveContainer: its head as an app's page in Featured has it (owner, 1.4.3: its buttons were not under
- *  its name, nor centred): the icon beside its name and version, Open with JIT wide under them, Open small. */
+ *  its name, nor centred): the icon beside its name, Open with JIT wide under them, Open small. */
 VIEWS.lcapp = (p) => {
   const a = lcAppOf(p.id);
   if (!a) return navBar() + `<div class="empty" style="padding-top:20vh">${t("LiveContainer no longer has this app.")}</div>`;
@@ -137,7 +148,6 @@ VIEWS.lcapp = (p) => {
   const jit = `data-id="${esc(a.bundle_id)}" data-name="${esc(a.name)}" onclick="lcJit(this.dataset.id, this.dataset.name)"`;
   return navBar(iconHtml(lcPic(a), "i30"), `<button class="get fill late" ${jit}>${ic("bolt")} JIT</button>`)
     + `<div class="dhead ins" id="dhead">${iconHtml(lcPic(a), "i140")}<div class="col"><h1 dir="auto">${esc(a.name)}</h1>
-      <div class="subrow"><span class="sub ell" dir="auto">${esc(a.version)}</span></div>
       <div class="acts"><button class="btn dl" ${jit}>${ic("bolt")}<span class="ell">${t("Open with JIT")}</span></button>
         <button class="lclink" data-f="${esc(a.folder)}" onclick="act('lc_open',{folder:this.dataset.f}).then((r) => { if (!r.ok) toast(r.message, true); })">${lcApp ? iconHtml(lcApp, "i20") : ic("box")}<span class="ell">${t("Open")}</span></button>
       </div></div></div>
@@ -149,7 +159,7 @@ VIEWS.lcapp = (p) => {
     ${lab(t("Shortcut"))}<div class="card"><div class="li"><div class="cmd" style="flex:1;margin:0"><code>${esc(command)}</code>
       <button class="get" data-t="${esc(command)}" onclick="copyText(this.dataset.t)">${t("Copy")}</button></div></div></div>
     ${foot(t("For Execute Command in a Shortcut, as Options › Shortcuts › Open with JIT shows."))}
-    ${lab(t("About this app"))}<div class="card">${line(t("Identifier"), esc(a.bundle_id))}${line(t("Launch with JIT"), a.jit ? t("On") : t("Off"))}</div>`;
+    ${lab(t("About this app"))}<div class="card">${versionLine(a.version)}${identifierRow([a.bundle_id], t("Identifier"))}${line(t("Launch with JIT"), a.jit ? t("On") : t("Off"))}</div>`;
 };
 // A tap opens the app's page; a touch held (or a right click) opens its menu, the device's tap with it.
 let holdTimer = 0, held = null;
@@ -239,25 +249,24 @@ VIEWS.installed = (p) => {
   const action = (onclick, icon, colour, label, cls = "") => `<button class="li tap ${cls}" data-id="${esc(id)}" data-name="${esc(i.name)}" onclick="${onclick}">${sq(icon, colour)}<span class="grow t">${label}</span></button>`;
   const refresh = `data-id="${esc(id)}" data-name="${esc(i.name)}" onclick="refreshApp(this.dataset.id, this.dataset.name)"`;
   // Its head as an app's page in Featured has it (owner, 1.4.3: its buttons were neither centred nor where the icon
-  // ends): the icon in its ring beside its name, its version and time left, Refresh wide under them, JIT small.
+  // ends): the icon in its ring beside its name, its time left, Refresh wide under them, JIT small.
   return navBar(`${iconHtml(i, "i30")}`, `<button class="get fill late" ${refresh}>${t("Refresh")}</button>
       <button class="circ" aria-label="${t("Options")}" data-id="${esc(id)}" onclick="openMenu(this,true)">•••</button>`)
     + `<div class="dhead ins" id="dhead">${ringIcon(i, left, "i120")}<div class="col"><h1 dir="auto">${esc(i.name)}</h1>
-      <div class="subrow"><span class="sub ell" dir="auto">${esc(i.version || "")}</span>${left ? `<span class="chip ${left.cls}">${left.short}</span>` : ""}</div>
+      ${left ? `<div class="subrow"><span class="chip ${left.cls}" aria-label="${esc(left.text)}">${left.short}</span></div>` : ""}
       <div class="acts"><button class="btn dl" ${refresh}>${ic("refresh")}<span class="ell">${t("Refresh")}</span></button>
         <button class="lclink" data-id="${esc(id)}" data-name="${esc(i.name)}" onclick="actShown('jit',{bundle_id:this.dataset.id,name:this.dataset.name})">${ic("bolt")}<span class="ell">${t("Open with JIT")}</span></button>
       </div></div></div>
     ${tracks.length ? `${lab(t("Beta updates"))}<div class="seg">${tracks.map((c) => `<button class="${c === i.channel || (stable(c) && stable(i.channel)) ? "on" : ""}" data-id="${esc(id)}" data-c="${esc(c)}"
-      onclick="setChannel(this.dataset.id, this.dataset.c)">${stable(c) ? t("Off") : esc(c[0].toUpperCase() + c.slice(1))}</button>`).join("")}</div>
-      ${foot(t("Updates offers the newest build of the chosen track. Off: stable releases only."))}` : ""}
+      onclick="setChannel(this.dataset.id, this.dataset.c)">${stable(c) ? t("Stable") : esc(c[0].toUpperCase() + c.slice(1))}</button>`).join("")}</div>` : ""}
     ${lab(t("About this app"))}<div class="card">
-      ${line(t("Expires"), left ? `${esc(new Date(i.expires * 1000).toLocaleString(locale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}
-        <div class="muted">${left.text}</div>` : "–")}
+      ${versionLine(i.version)}
+      ${line(t("Expires"), left ? esc(new Date(i.expires * 1000).toLocaleString(locale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "–")}
       ${line(t("Increased Memory Limit"), esc(memory))}
       ${line(t("Extensions"), i.options.remove_extensions ? t("Removed") : i.options.main_profile ? t("Kept, on the main profile") : t("Kept"))}
       ${line(t("Installed from"), i.source_url ? t("Store") : t("Added IPA"))}
       ${S.setup.enterprise.length ? line(t("Signed by"), i.signer ? esc(S.setup.enterprise.find((c) => c.serial === i.signer)?.team_name || "") : t("Apple ID")) : ""}
-      ${line(ids.length > 1 ? t("App IDs") : "App ID", (ids.length ? ids : [i.bundle_id]).map(esc).join("<br>"))}</div>
+      ${identifierRow(ids.length ? ids : [i.bundle_id])}</div>
     ${lab("JIT")}<div class="card">${jitScriptRow(i.bundle_id, t(JIT_NAMES[i.jit_auto] || "Attach only"))}</div>
     <div class="card ics">
       ${memoryButton ? action("turnOnMemory(this.dataset.id)", "cpu", COLOURS.orange, t("Turn on Increased Memory Limit")) : ""}
@@ -279,7 +288,7 @@ function jitScriptRow(key, auto) {
   const own = S.scripts || [];
   return `<div class="li"><div class="grow">${t("JIT script")}</div>
     <select class="pick" data-id="${esc(key)}" onchange="setJitScript(this.dataset.id, this.value)" aria-label="${t("JIT script")}">
-      ${opt("", t("Automatic: {0}", auto))}${Object.entries(JIT_NAMES).map(([v, label]) => opt(v, t(label))).join("")}
+      <optgroup label="${t("Automatic: {0}", auto)}">${opt("", t("Automatic"))}</optgroup>${Object.entries(JIT_NAMES).map(([v, label]) => opt(v, t(label))).join("")}
       ${own.length ? `<optgroup label="${t("Imported")}">${own.map((x) => opt(x.id, esc(x.name))).join("")}</optgroup>` : ""}</select></div>`;
 }
 function setJitScript(id, value) {
@@ -311,22 +320,26 @@ function deleteApp(id, name) {
   ask({ title: t("Delete {0}?", name), message: "It is removed from this device with its data.", ok: "Delete", danger: true,
     run: async () => { const r = await act("delete", { bundle_id: id, name }); if (!r.ok) toast(r.message, true); else if (cur().kind === "installed") goBack(); } });
 }
+function versionChange(from, to) {
+  return `<button class="version-change small" data-from="${esc(from || "?")}" data-to="${esc(to)}"
+      onclick="showVersion(this.dataset.to,this.dataset.from)"><span class="ell">${ver(to)}</span>${chev()}</button>`;
+}
 /** Updates: newer versions from the apps' sources (each on its own track), and a newer BariStore. */
+OPEN.updates = () => { if (activeModules().some(r => r.manifest.updateURL)) moduleCall("check"); };
 VIEWS.updates = (p) => {
   const ups = S.updates || [];
   const rows = batched(ups, p, (u) => `<div class="li">${iconHtml({ name: u.name, icon_url: u.icon_url })}
       <div class="grow"><div class="ell b" dir="auto">${esc(u.name)}</div>
-      <div class="vers small">${ver(u.from || "?")} → ${ver(u.to)}</div></div>
+      ${versionChange(u.from, u.to)}</div>
       <button class="get" data-id="${esc(u.bundle_id)}" data-offer="${esc(u.offer)}" data-name="${esc(u.name)}"
         onclick="actShown('update_app',{bundle_id:this.dataset.id,name:this.dataset.name,offer:this.dataset.offer})">${t("Update")}</button></div>`);
   // BariStore as the other apps are (E21): the version the branch holds, the one it has.
   const self = S.self_update ? `<div class="li"><div class="icon"><img src="logo.png" alt="" class="fade ok"></div>
-      <div class="grow"><div class="b">BariStore</div><div class="ell small b" style="color:var(--acc)">${ver(S.self_update)}</div>
-      <div class="ell muted small">${t("Now {0}", ver(S.version))}</div></div>
+      <div class="grow"><div class="b">BariStore</div>${versionChange(S.version, S.self_update)}</div>
       <button class="get" onclick="actShown('update')">${t("Update")}</button></div>` : "";
   const body = p.checking ? `<div class="empty"><div style="position:relative;height:40px"><span class="spin"></span></div>${t("Checking your sources…")}</div>`
-    : rows || self ? `${ups.length > 1 ? `<div class="btns" style="padding-top:4px;padding-bottom:14px"><button class="btn" onclick="haptic();actShown('update_all',{offers:Object.fromEntries(S.updates.map(u=>[u.bundle_id,u.offer]))})">${ic("update")}${t("Update all")}</button></div>` : ""}
-      <div class="card apps" style="--sep:84px">${self}${rows}</div>`
+    : rows || self || moduleUpdates().length ? `${ups.length + moduleUpdates().filter(x=>x.auto).length > 1 ? `<div class="btns" style="padding-top:4px;padding-bottom:14px"><button class="btn" onclick="updateEverything()">${ic("update")}${t("Update all")}</button></div>` : ""}
+      <div class="card apps" style="--sep:84px">${self}${rows}${moduleUpdateRows()}</div>`
     : `<div class="empty">${t("No updates found.")}${p.error ? `<div class="note">${esc(tr(p.error))}</div>` : ""}</div>`;
   return pageHtml(t("Updates"), (p.error && (rows || self) ? `<div class="notice">${esc(tr(p.error))}</div>` : "") + body + `<div class="btns"><button class="btn sec" ${p.checking ? "disabled" : ""} onclick="checkUpdates()">${t("Check for updates")}</button></div>`);
 };
@@ -334,6 +347,7 @@ async function checkUpdates() {
   const p = cur();
   p.checking = true; p.error = ""; render();
   const r = await act("check_updates");
+  if (mods.enabled) await moduleCall("check");
   await loadCatalog();
   p.checking = false; p.error = r.ok ? "" : r.message; render();
 }
@@ -344,9 +358,9 @@ VIEWS.appids = (p) => {
     return pageHtml(t("App IDs"), `<div class="card"><div class="empty">${appIdsError
       ? `${esc(tr(appIdsError))}<br><button class="textbtn" onclick="appIdsError='';loadAppIds(true)">${t("Try again")}</button>` : t("Loading your App IDs…")}</div></div>`);
   }
-  const rows = batched(ids.list.slice().sort((a, b) => a.expires - b.expires), p, (a) => `<div class="li"><div class="grow">
+  const rows = batched(ids.list.slice().sort((a, b) => a.expires - b.expires), p, (a) => `<button class="li tap" data-id="${esc(a.identifier)}" onclick="showIdentifiers([this.dataset.id])"><div class="grow">
       <div class="ell">${esc(a.title || a.name)}${a.note ? `<span class="tag" dir="auto">${esc(tr(a.note))}</span>` : ""}</div><div class="ell muted small" dir="auto">${esc(a.identifier)}</div></div>
-      <div class="small muted" style="text-align:end;flex:none">${a.app ? "" : `<div class="note" style="margin:0">${t("Not on this device")}</div>`}${a.expires ? esc(t("until {0}", dateText(a.expires))) : ""}</div></div>`);
+      <div class="small muted" style="text-align:end;flex:none">${a.app ? "" : `<div class="note" style="margin:0">${t("Not on this device")}</div>`}${a.expires ? esc(t("until {0}", dateText(a.expires))) : ""}</div>${chev()}</button>`);
   return pageHtml(t("App IDs"), `${ids.free ? `<div class="foot" style="padding-top:0">${t("{0} of {1} left", ids.left, ids.max)}</div>` : ""}
     <div class="card" style="margin-top:12px">${rows || `<div class="empty">${t("No App IDs yet.")}</div>`}</div>
     ${foot(t("Each app and each of its extensions needs one.") + (ids.free ? " " + t("They free up 7 days after they were made.") : ""))}`);

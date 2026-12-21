@@ -1,0 +1,47 @@
+name: Public supporter rankings
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: baristore-lists
+  cancel-in-progress: false
+jobs:
+  rank:
+    if: github.repository == 'barismd/BariStore' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - id: ready
+        env:
+          GH_READ: ${{ secrets.SPONSORS_TOKEN }}
+          COFFEE: ${{ secrets.COFFEE_TOKEN }}
+          PUBLIC: ${{ vars.COFFEE_PUBLIC_FLAG }}
+        run: |
+          if [[ -n "$GH_READ" && -n "$COFFEE" && -n "$PUBLIC" ]]; then echo 'yes=true' >> "$GITHUB_OUTPUT"; else echo '::notice::Rankings not configured'; fi
+      - if: steps.ready.outputs.yes == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: lists
+      - if: steps.ready.outputs.yes == 'true'
+        name: Refresh public names
+        env:
+          SPONSORS_TOKEN: ${{ secrets.SPONSORS_TOKEN }}
+          COFFEE_TOKEN: ${{ secrets.COFFEE_TOKEN }}
+          COFFEE_PUBLIC_FLAG: ${{ vars.COFFEE_PUBLIC_FLAG }}
+          PAYMENTS_JSON: ${{ secrets.PAYMENTS_JSON }}
+        run: |
+          test ! -L build.py && test ! -L supporters.json || exit 1
+          echo "6540942478b4eb3f2ea66e9b4018bfdd53f98d164b97d9363951e466b33d3477  build.py" | sha256sum -c -
+          python3 -I build.py
+      - if: steps.ready.outputs.yes == 'true'
+        name: Publish only the ranking
+        run: |
+          git add -- supporters.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh supporter rankings' -- supporters.json
+          git push origin HEAD:lists

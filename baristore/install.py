@@ -45,6 +45,13 @@ class RegistryError(InstallError):
 LIVECONTAINER_COPIES = ("LiveContainer2", "LiveContainer3")
 
 
+def clean_name(value):
+    if not isinstance(value, str) or len(value) > 80 or any(
+            not ch.isprintable() and ch not in ("\u200d", "\u00a0") for ch in value):
+        raise ValueError("Invalid app name.")
+    return value.strip()
+
+
 class Options:
     """remove_extensions: leave app extensions out (saves App IDs: a free
     team gets 10 a week); increased_memory: ask Apple for Increased Memory
@@ -60,21 +67,22 @@ class Options:
     keeps the identifier it has)."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
-                 keep_id=False):
+                 keep_id=False, rename=""):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
+        self.rename = clean_name(rename)
         self.copy = copy if copy in LIVECONTAINER_COPIES else ""
         self.main_profile, self.keep_id = main_profile, keep_id
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
-                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id}
+                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id, "rename": self.rename}
 
     @classmethod
     def of(cls, d):
         d = d if isinstance(d, dict) else {}
         text = lambda k: d.get(k) if isinstance(d.get(k), str) else ""
         return cls(d.get("remove_extensions") is True, d.get("increased_memory") is True, text("icon"), text("copy"),
-                   d.get("main_profile") is True, d.get("keep_id") is True)
+                   d.get("main_profile") is True, d.get("keep_id") is True, text("rename"))
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
@@ -135,7 +143,7 @@ class Installed:
         refresh): its own, and Increased Memory Limit kept once it has it."""
         o = self.options
         return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
-                       o.main_profile, o.keep_id)
+                       o.main_profile, o.keep_id, o.rename)
 
 
 def custom_identifier(typed, team):
@@ -315,6 +323,10 @@ class Context:
         self.gs, self.account, self.team = gs, account, team
         self.udid, self.device_name, self.session, self.ask = udid, device_name, session, ask
         self.reuse, self.previous = reuse or Reuse(), previous
+
+    def authorize(self, kind, bid, serial):
+        if self.ask("Send the signing key and certificate?", bid, ["Allow once", "Cancel"]) != "Allow once":
+            raise InstallError("Cancelled.")
 
 
 class Shared:
@@ -507,6 +519,8 @@ def read_ipa(ipa_path, opts, team, status, progress):
     if opts.copy:
         bundle.livecontainer_copy(ipa, opts.copy, team)
     main = ipa.main_app()
+    if opts.rename:
+        bundle.rename_app(ipa, main, opts.rename)
     if opts.icon:
         picture = icons.custom_icon(opts.icon)
         if picture is None:
@@ -623,6 +637,12 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
         entitlements["application-identifier"] = "%s.%s" % (team, app_id)
         entitlements["com.apple.developer.team-identifier"] = team
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
+    # Bundle names alone are not proof of origin. Before embedding the
+    # private key, let the host check the user's grant for this exact IPA.
+    needs_key = main.id.startswith(("com.SideStore.SideStore", "com.rileytestut.AltStore")) or any(
+        b.kind == bundle.FRAMEWORK and b.id == "com.SideStore.SideStore" for b in bundles)
+    if needs_key and cert.machine_id and cert.serial:
+        ctx.authorize("certificate", ids[main.dir], cert.serial)
     add_files = alt_certificate(bundles, main, cert, ctx.udid, info_edits)
     plan = bundle.Plan(codesign.Identity(cert.der, chain_for(leaf_info), cert.key, team, common_name),
                        plan_bundles, info_edits, add_files)

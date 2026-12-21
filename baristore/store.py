@@ -911,7 +911,7 @@ def ipa_names(v):
     _, total = ranged("bytes=0-0")
     if total < 22:
         raise RuntimeError("the host did not say how large the IPA is")
-    tail_start = max(total - 65558, 0)
+    tail_start = max(total - 65578, 0)
     tail, _ = ranged("bytes=%d-%d" % (tail_start, total - 1))
     found = zip_directory(tail)
     if found is None:
@@ -951,7 +951,7 @@ def whole_zip(path):
         with open(path, "rb") as f:
             if f.read(2) != b"PK":
                 return False
-            f.seek(max(size - 65558, 0))
+            f.seek(max(size - 65578, 0))
             found = zip_directory(f.read())
     except OSError:
         return False
