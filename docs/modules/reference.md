@@ -14,7 +14,7 @@ An app listing is optional. A news feed, a language pack or one install option c
 | folder | Up to 24 original bundle IDs. A custom ID or team suffix applied by BariStore does not change the match. The host builds the My Apps view. |
 | news | An array of objects with a plain title and body. The module's News entry opens an article picker. |
 | language | A name and strings dictionary. See [the Italian example](examples/italiano.json) for the complete navigation allowlist. Select the pack under Language. Account, permission and signing text stays under host control. |
-| commands | A dictionary from a simple lower-case command name to settings, sources, featured, folder, news or requests. Declare the respective feature too. |
+| commands | A dictionary from a simple lower-case command name to settings, sources, featured, folder, news or requests. For a custom command, map its name to `run` and declare `runtime`. See [the guide command](examples/edition.json). |
 | settings | Boolean switches for declared features such as news, folder or processor. Installation choices stay on the app page. |
 | ownAppsOnly | Set to `true` to show install controls and alternative installers only for your direct `featured` offers with a `bundleID`. Local files and other catalogs do not qualify, even for the same ID. You can also use `targets` to narrow this list. Requires BariStore 1.6.0 or later. |
 | targets | An optional list of original IPA bundle IDs. It limits the installation controls and alternative installer to matching apps. |
@@ -22,7 +22,9 @@ An app listing is optional. A news feed, a language pack or one install option c
 | processor | A fixed request for rename (string), icon (true to use the module PNG), increased_memory or remove_extensions (booleans). |
 | renameChoices | A list of up to 12 names including the default rename value. The user can choose one in Advanced. |
 | conflicts | A list of incompatible module IDs. Listing on either side is enough. |
-| wasm | Optional Base64 eligibility check. See below. |
+| wasm | Base64 WebAssembly. Use it for a [program](runtime.md) with `runtime` or a simple [eligibility check](#configure-installation) without it. |
+| runtime | Set `abi` to `json-1` and declare the [output fields](runtime.md#what-an-installation-can-request) in `outputs`. A command-only program can use `[]`. Requires `wasm`. |
+| preferences | Up to 16 module settings. Each has a title and a boolean default. Your program receives the chosen values. Requires `runtime`. See [an example](runtime.md#connect-your-own-code). |
 | destination | An alternative installer. See below. |
 | requests | A list containing apps, pairing or certificate. See below. |
 | updateURL | A direct public HTTPS URL to the next .bsm package, not a release page. |
@@ -44,6 +46,8 @@ The app joins its regular Featured category, search and All apps. Its detail pag
 A string entry references a matching app in an existing source and retains that source's attribution. Legacy entries with only a name and IPA URL use the normal Add IPA flow. Use a bundle ID for a full catalog page.
 
 ## Add a destination
+
+Use `destination` to send an IPA link to a container or companion app. Add `folder` for a My Apps group, and `requests` for [user-approved transfers](#exchange-data-with-a-cooperating-app). Each works independently. Protected downloads stay inside BariStore.
 
 ```json
 {
@@ -90,7 +94,7 @@ For a switch use `changes` and a boolean default. For a picker use 2–12 `choic
 
 Standard changes are `rename`, `icon`, `remove_extensions` and `increased_memory`. The `entitlements` form above requests the same memory capability. See [program outputs](runtime.md#what-an-installation-can-request) for resources, Info.plist, build selection and other profile flags. Modules cannot execute arbitrary signing code, add unapproved entitlements or obtain a signing key. A request is not a guarantee that Apple will grant the capability.
 
-BariStore owns the review sheet, signing and installation. Even a default-on change requires explicit review. It has no access to the original archive, profiles, signing material, logs or other module data. A conflict in even one field blocks the combination. A revision change invalidates a pending approval. Accepted options belong to the installed app for later re-signing. The module itself does not rerun on refresh.
+BariStore owns the review sheet, signing and installation. Even a default-on change requires explicit review. The module has no access to the original archive, profiles, signing material, logs or other module data. A conflict in even one field blocks the combination. A revision change invalidates a pending approval. Accepted options belong to the installed app for later re-signing. The module itself does not rerun on refresh.
 
 Use the [JSON runtime](runtime.md) for custom programs. Without a runtime declaration, the original integer decision function remains available. Export `accept(i32) -> i32`. Input bit 0 means Remove Extensions, bit 1 means Increased Memory Limit. Returning 1 allows the declared patch. Other results, a trap or a timeout stop it. Only type, function, export and code sections are allowed. No memory, imports, DOM or host callbacks. The code must fit 32 KiB. BariStore runs it in a disposable worker with a 1.2 second deadline. [The example](examples/sandbox.json) accepts every input. Its WebAssembly text is `(module (func (export "accept") (param i32) (result i32) i32.const 1))`. WebKit support on an actual device is still unverified.
 

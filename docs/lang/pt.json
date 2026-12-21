@@ -147,5 +147,6 @@
  "Learn more…": "Saiba mais…",
  "<b>No BariStore account</b>Optional providers handle sign-in on their own websites.": "<b>Sem conta BariStore</b>Os provedores opcionais gerenciam o login em seus sites.",
  "<b>Review module permissions</b>Modules cannot read your Apple ID, signing keys or pairing file. Check proposed changes before signing.": "<b>Confira as permissões</b>Os módulos não podem ler seu ID Apple, chaves de assinatura ou arquivo de emparelhamento. Confira as alterações antes de assinar.",
- "<b>You choose who receives files</b>Each module request to send a certificate or pairing file needs your approval. Only choose an app you trust.": "<b>Escolha quem recebe</b>Cada envio de certificado ou arquivo de emparelhamento solicitado por um módulo exige sua aprovação. Escolha um app confiável."
+ "<b>You choose who receives files</b>Each module request to send a certificate or pairing file needs your approval. Only choose an app you trust.": "<b>Escolha quem recebe</b>Cada envio de certificado ou arquivo de emparelhamento solicitado por um módulo exige sua aprovação. Escolha um app confiável.",
+ "Menu": "Menu"
 }

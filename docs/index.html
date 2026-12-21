@@ -148,9 +148,6 @@ section { padding: 72px 0 0; }
   margin-inline-start: 6px; vertical-align: 2px; letter-spacing: .02em; }
 
 .community-link { display:inline-block; font-weight:600; margin-top:12px; }
-@media (min-width:521px) and (max-width:780px) {
-  .bar nav .wide { display:none; }
-}
 
 /* What it does: two grouped lists whose rows open to say more */
 .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin-top: 28px; }
@@ -307,11 +304,9 @@ section > :not(.head) { grid-column:2; min-width:0; }
   body { font-size: 16px; }
   .bar .wrap, .bar nav { gap: 14px; }
   .bar nav { font-size: 14px; line-height: 1.2; text-align: center; }
-  .bar nav .wide { display: none; }
   .cta { gap:8px; }
   .cta .btn, .cta .source { padding-inline:12px; font-size:15px; }
   .donate { gap:15px; }
-  .bar nav a[href="#shortcuts"] { display:none; }
   .phone { border-radius:42px; padding:7px; }
   .screen { border-radius:35px; }
   .donate a { font-size:13px; }
@@ -324,19 +319,43 @@ section > :not(.head) { grid-column:2; min-width:0; }
 
 }
 @media (max-width: 374px) {
-  .brand span { display: none; }
   .hero h1 { font-size: 38px; }
   :lang(ru) .hero h1 { font-size: 34px; }
 }
+.bar nav, .bar .brand { flex:none; white-space:nowrap; }
+.bar nav { position:relative; }
+.bar nav a[href="#install"] { background:var(--btn); color:white; border-radius:10px; padding:9px 14px; font-weight:650; }
+#moreLinks { display:flex; align-items:center; gap:inherit; }
+#menuButton { display:none; border:0; background:transparent; color:var(--text); padding:9px; cursor:pointer; }
+.bar.compact nav, .bar.compact .wrap { gap:12px; }
+.compact #menuButton { display:flex; order:1; }
+.compact #moreLinks { display:none; position:absolute; inset-block-start:calc(100% + 9px); inset-inline-end:0;
+  background:var(--card); border:1px solid var(--line); border-radius:14px; padding:5px; min-width:180px;
+  box-shadow:0 12px 35px #081c4226; text-align:start; }
+.compact #menuButton[aria-expanded="true"] + #moreLinks { display:block; }
+.compact #moreLinks a { display:block; padding:14px; border-radius:10px; }
+.compact #moreLinks a:hover, .compact #moreLinks a:focus-visible { background:var(--soft); }
+.bar.iconOnly .brand span, .bar.small .lang span { display:none; }
+.bar.small nav, .bar.small .wrap { gap:8px; }
+.bar.small .brand { font-size:17px; gap:6px; }
+.bar.small nav a[href="#install"] { padding-inline:10px; }
+@media(max-width:370px) { .bar nav a[href="#install"] { padding-inline:9px; } }
 </style>
 </head>
 <body>
 
-<header class="bar" id="bar">
+<header class="bar compact" id="bar">
   <div class="wrap">
     <a class="brand" href="#" aria-label="BariStore"><img src="logo.png" alt=""><span>BariStore</span></a>
-    <nav><a href="#install" data-t>Install</a><a href="#new" data-t>New</a><a href="#shortcuts" data-t>Shortcuts</a><a class="wide" href="#questions" data-t>Questions</a>
-      <a class="wide" href="https://github.com/barismd/BariStore">GitHub</a>
+    <nav>
+      <a href="#install" data-t>Install</a>
+      <a href="news.html" data-t>News</a>
+      <button id="menuButton" type="button" aria-label="Menu" data-ta="aria-label" aria-expanded="false" aria-controls="moreLinks"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <div id="moreLinks">
+        <a href="#shortcuts" data-t>Shortcuts</a>
+        <a href="#questions" data-t>Questions</a>
+        <a href="https://github.com/barismd/BariStore">GitHub</a>
+      </div>
       <label class="lang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/></svg><span id="langname">English</span><select id="lang" aria-label="Language" data-ta="aria-label"></select></label></nav>
   </div>
 </header>
@@ -643,7 +662,7 @@ async function useLanguage(code) {
   document.getElementById("langname").textContent = LANGUAGES.find(([c]) => c === code)[1];
   copyButtons.forEach((b) => { b.textContent = t("Copy"); });
   showShot(shot);
-
+  fitMenu();
 }
 const langSelect = document.getElementById("lang");
 langSelect.innerHTML = LANGUAGES.map(([c, name]) => `<option value="${c}">${name}</option>`).join("");
@@ -654,6 +673,37 @@ langSelect.addEventListener("change", () => {
 
 // The bar's line shows once the page scrolls.
 const bar = document.getElementById("bar");
+const menuButton = document.getElementById("menuButton");
+const moreLinks = document.getElementById("moreLinks");
+function closeMenu() { menuButton.setAttribute("aria-expanded", "false"); }
+function fitMenu() {
+  closeMenu();
+  bar.classList.remove("compact", "small", "iconOnly");
+  const wrap = bar.querySelector(".wrap");
+  const tight = () => {
+    const style = getComputedStyle(wrap);
+    return bar.querySelector(".brand").offsetWidth + bar.querySelector("nav").offsetWidth +
+      parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) > wrap.clientWidth;
+  };
+  if (tight()) bar.classList.add("compact");
+  if (tight()) bar.classList.add("small");
+  if (tight()) bar.classList.add("iconOnly");
+}
+menuButton.addEventListener("click", () => menuButton.setAttribute("aria-expanded",
+  String(menuButton.getAttribute("aria-expanded") !== "true")));
+function dismissMenu(event) { if (!menuButton.contains(event.target)) closeMenu(); }
+document.addEventListener("click", dismissMenu);
+document.addEventListener("focusin", event => {
+  if (!moreLinks.contains(event.target)) dismissMenu(event);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && menuButton.getAttribute("aria-expanded") === "true") {
+    closeMenu();
+    menuButton.focus();
+  }
+});
+addEventListener("resize", fitMenu);
+fitMenu();
 addEventListener("scroll", () => bar.classList.toggle("scrolled", scrollY > 4), { passive: true });
 
 // Change the phone screen by tap, swipe or keyboard.

@@ -1,6 +1,24 @@
-# Make your first BariStore module
+# Build a BariStore module
 
-A module is a small `.bsm` file. It can do just one thing. This example adds a name option to an app’s **Advanced** menu.
+A `.bsm` file can add one feature or combine several. You can build a translation, an installer for a companion app or a store with its own sign-in. You don’t need to supply an app.
+
+[Try the first example](#make-your-first-module) · [All fields](reference.md) · [Permissions](#before-you-install)
+
+## What would you like to build?
+
+| Goal | Start here |
+| --- | --- |
+| My own store | [List apps](reference.md#list-apps-in-the-catalog) and [require sign-in for downloads](reference.md#offer-a-private-download). Listings stay public. |
+| A container or debugger companion | [Add Install to or Install with](reference.md#add-a-destination) and [group apps in My Apps](examples/collection.json). Your app receives the IPA link and handles the next step. |
+| Pairing or certificate setup | [Ask BariStore for a transfer](reference.md#exchange-data-with-a-cooperating-app). No signing option is required. |
+| Options for specific apps | [Match the original ID](reference.md#configure-installation) or use `ownAppsOnly` for your own offers. |
+| Changes before signing | [Request supported resource, Info.plist or entitlement changes](runtime.md#what-an-installation-can-request). For executable changes, [supply a finished build of your app](runtime.md#supply-a-processed-ipa). |
+| Custom logic and settings | [Run WebAssembly](runtime.md) on a command or during installation. |
+| A simpler add-on | [News and folders](examples/collection.json), [names](examples/rename.json), [translations](examples/italiano.json) or [Shortcuts](reference.md#links-and-shortcuts). |
+
+## Make your first module
+
+This example adds a name switch to **Advanced**. You can try it without installing an app.
 
 ### 1. Create a file
 
@@ -49,23 +67,9 @@ python3 docs/modules/pack.py module.json Work.bsm
 
 **Missing the option?** Check that both module switches are on. If the file is rejected, open the ZIP and check that `module.json` is at the top level.
 
-### What would you like to build?
+[Sign, publish and update your module](reference.md#sign-update-and-publish)
 
-| Goal | Start here |
-| --- | --- |
-| Write your own code | [Run a sample program](runtime.md) |
-| Supply modified builds | [IPA builds](runtime.md#supply-a-processed-ipa) |
-| Require a provider login | [Private downloads](reference.md#offer-a-private-download) |
-| Offer several names | [Name picker](examples/rename.json) |
-| Show a feature for one app | [Target an app](reference.md#configure-installation) |
-| List apps or share news | [Catalog](reference.md#list-apps-in-the-catalog) · [News](examples/collection.json) |
-| Translate menus | [Language pack](examples/italiano.json) |
-| Add a command | [Links and Shortcuts](reference.md#links-and-shortcuts) |
-| Share an update | [Signing and publishing](reference.md#sign-update-and-publish) |
-
-[All features and limits](reference.md)
-
-### Before you install
+## Before you install
 
 1. Check the publisher and permissions. Unsigned modules need manual updates. A signature alone cannot tell you whether an app is safe.
 2. Review the changes. BariStore applies supported edits and signs the app. Modules cannot read your Apple ID, pairing record or private keys.

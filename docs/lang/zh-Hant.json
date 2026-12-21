@@ -147,5 +147,6 @@
  "Learn more…": "瞭解更多…",
  "<b>No BariStore account</b>Optional providers handle sign-in on their own websites.": "<b>無需 BariStore 帳號</b>選用服務的登入程序在供應商網站上完成。",
  "<b>Review module permissions</b>Modules cannot read your Apple ID, signing keys or pairing file. Check proposed changes before signing.": "<b>檢查模組權限</b>模組無法讀取你的 Apple ID、簽署金鑰或配對檔案。簽署前請查看變更。",
- "<b>You choose who receives files</b>Each module request to send a certificate or pairing file needs your approval. Only choose an app you trust.": "<b>由你選擇接收方</b>模組每次要求傳送憑證或配對檔案時都需要你的許可。請只選擇可信任的 App。"
+ "<b>You choose who receives files</b>Each module request to send a certificate or pairing file needs your approval. Only choose an app you trust.": "<b>由你選擇接收方</b>模組每次要求傳送憑證或配對檔案時都需要你的許可。請只選擇可信任的 App。",
+ "Menu": "選單"
 }
