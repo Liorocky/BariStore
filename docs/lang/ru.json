@@ -114,7 +114,6 @@
  "Add manually": "Добавить вручную",
  "In Clash Mi, Add Profile Link:": "В Clash Mi: Add Profile Link:",
  "You can also use <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.": "Можно также использовать <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.",
- "Drawn anew, as iOS draws its apps.": "Перерисован в стиле приложений iOS.",
  "Each app gets the script it needs. Import your own .js, as in StikDebug.": "Каждое приложение получает нужный ему скрипт. Импортируйте свой .js, как в StikDebug.",
  "Install asks which to sign with: your Apple ID or a certificate.": "При установке выбирается, чем подписать: вашим Apple ID или сертификатом.",
  "Report a problem or suggest something in Options › Help: it opens on GitHub, with the log and photos if you want.": "Сообщите о проблеме или предложите идею в «Параметры › Справка»: откроется GitHub, с журналом и фото, если хотите.",
@@ -140,5 +139,14 @@
  "Are you sure you want to quit BariStore?": "Вы уверены, что хотите закрыть BariStore?",
  "A link asks: Add source?": "Ссылка спрашивает: добавить источник?",
  "A running task, with Cancel": "Выполняемая задача с кнопкой «Отменить»",
- "Create a link": "Создать ссылку"
+ "Create a link": "Создать ссылку",
+ "New": "Новое",
+ "BariStore Modules": "Модули BariStore",
+ "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "Модуль может переименовать рабочую копию приложения, собрать приложения для курса в разделе «Мои приложения» или дать студии возможность предлагать закрытые сборки.",
+ "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "Попробуйте модуль Labels. Выберите название и посмотрите, как оно будет выглядеть на экране «Домой».",
+ "Try Labels": "Попробовать Labels",
+ "Build a module": "Создать модуль",
+ "Display name": "Название",
+ "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "В альфа-версии 1.6 откройте «Параметры» → «Модули», чтобы добавить файл .bsm или посмотреть каталог сообщества.",
+ "Community Modules": "Модули сообщества"
 }

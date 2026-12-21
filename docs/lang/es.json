@@ -114,7 +114,6 @@
  "Add manually": "Añadir manualmente",
  "In Clash Mi, Add Profile Link:": "En Clash Mi, Add Profile Link:",
  "You can also use <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.": "También puedes usar <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.",
- "Drawn anew, as iOS draws its apps.": "Rediseñado al estilo de las apps de iOS.",
  "Each app gets the script it needs. Import your own .js, as in StikDebug.": "Cada app recibe el script que necesita. Importa tu propio .js, como en StikDebug.",
  "Install asks which to sign with: your Apple ID or a certificate.": "Instalar pregunta con cuál firmar: tu ID de Apple o un certificado.",
  "Report a problem or suggest something in Options › Help: it opens on GitHub, with the log and photos if you want.": "Informa de un problema o sugiere algo en Opciones › Ayuda: se abre en GitHub, con el registro y fotos si quieres.",
@@ -140,5 +139,14 @@
  "Are you sure you want to quit BariStore?": "¿Seguro que quieres salir de BariStore?",
  "A link asks: Add source?": "Un enlace pregunta: ¿agregar la fuente?",
  "A running task, with Cancel": "Una tarea en curso, con Cancelar",
- "Create a link": "Crear enlace"
+ "Create a link": "Crear enlace",
+ "New": "Novedades",
+ "BariStore Modules": "Módulos de BariStore",
+ "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "Un módulo puede cambiar el nombre de la copia de trabajo de una app, agrupar las apps de una clase en Mis apps o permitir que un estudio ofrezca versiones privadas.",
+ "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "Prueba el módulo Labels aquí. Elige un nombre para ver cómo quedaría en la pantalla de inicio.",
+ "Try Labels": "Probar Labels",
+ "Build a module": "Crear un módulo",
+ "Display name": "Nombre visible",
+ "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "En la alfa 1.6, abre Opciones → Módulos para añadir un archivo .bsm o explorar el catálogo de la comunidad.",
+ "Community Modules": "Módulos de la comunidad"
 }

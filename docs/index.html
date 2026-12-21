@@ -147,6 +147,36 @@ section { padding: 72px 0 0; }
 .badge { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; background: var(--btn); border-radius: 9px; padding: 2px 8px;
   margin-inline-start: 6px; vertical-align: 2px; letter-spacing: .02em; }
 
+/* The example changes only its caption, leaving the device untouched. */
+.community-link { display:inline-block; font-weight:600; margin-top:12px; }
+.module-preview { display:grid; grid-template-columns:minmax(0,1fr) minmax(210px,39%); gap:22px; align-items:center;
+  padding:24px; margin-bottom:12px; background:color-mix(in srgb,#8060e9 15%,var(--bg)); border-radius:16px; }
+.module-preview h3 { font-size:23px; letter-spacing:-.025em; }
+.module-preview .badge { white-space:nowrap; vertical-align:middle; }
+.module-preview p { margin-top:12px; color:var(--muted); font-size:15px; }
+.module-links { display:flex; gap:10px 16px; flex-wrap:wrap; align-items:center; margin-top:18px; font-size:15px; font-weight:600; }
+.module-demo { text-align:center; min-width:0; }
+.module-demo svg { display:block; margin:auto; box-shadow:0 5px 12px #12286620; border-radius:15px; }
+.module-demo output { display:block; font-weight:600; font-size:15px; margin-block:7px 14px; }
+.module-demo fieldset { border:0; padding:0; margin:0; min-width:0; }
+.module-demo legend { font-size:13px; color:var(--muted); text-align:start; padding:0 6px 4px; }
+.module-demo label { display:flex; flex-direction:row-reverse; gap:10px; justify-content:space-between; align-items:center;
+  background:var(--card); min-height:44px; padding:7px 14px; font-size:15px; cursor:pointer; }
+.module-demo label:first-of-type { border-radius:12px 12px 0 0; }
+.module-demo label:last-of-type { border-radius:0 0 12px 12px; }
+.module-demo label + label { border-top:1px solid var(--line); }
+.module-demo input { width:17px; height:17px; accent-color:var(--acc); margin:0; }
+.module-demo input:checked + span { color:var(--acc); font-weight:600; }
+@media (max-width:640px) {
+  .module-preview { grid-template-columns:1fr; padding:20px; }
+  .module-demo { display:grid; grid-template-columns:36% minmax(0,1fr); align-items:end; gap:0 10px; }
+  .module-demo output { align-self:start; margin-bottom:0; }
+  .module-demo fieldset { grid-column:2; grid-row:1 / span 2; }
+}
+@media (min-width:521px) and (max-width:780px) {
+  .bar nav .wide { display:none; }
+}
+
 /* What it does: two grouped lists whose rows open to say more */
 .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin-top: 28px; }
 .feat summary { display: flex; align-items: center; gap: 14px; padding-block: 12px; }
@@ -330,7 +360,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
 <header class="bar" id="bar">
   <div class="wrap">
     <a class="brand" href="#" aria-label="BariStore"><img src="logo.png" alt=""><span>BariStore</span></a>
-    <nav><a href="#install" data-t>Install</a><a href="#shortcuts" data-t>Shortcuts</a><a class="wide" href="#questions" data-t>Questions</a>
+    <nav><a href="#install" data-t>Install</a><a href="#new" data-t>New</a><a href="#shortcuts" data-t>Shortcuts</a><a class="wide" href="#questions" data-t>Questions</a>
       <a class="wide" href="https://github.com/barismd/BariStore">GitHub</a>
       <label class="lang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/></svg><span id="langname">English</span><select id="lang" aria-label="Language" data-ta="aria-label"></select></label></nav>
   </div>
@@ -427,9 +457,36 @@ section > :not(.head) { grid-column:2; min-width:0; }
 
   <section id="new">
     <div class="head">
-      <h2><span data-t>What's new</span><span class="badge">1.5</span></h2>
-      <p data-t>Drawn anew, as iOS draws its apps.</p>
+      <h2 data-t>What's new</h2>
+      <p data-t>In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.</p>
+      <a class="community-link" href="https://github.com/barismd/BariStore-Modules"><span data-t>Community Modules</span> <bdi aria-hidden="true">↗</bdi></a>
     </div>
+    <article class="module-preview" id="modules">
+      <div>
+        <h3><span data-t>BariStore Modules</span> <bdi class="badge" dir="ltr">1.6 alpha</bdi></h3>
+        <p data-t>A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.</p>
+        <p data-t>Try the Labels module here. Pick a name to see how it would look on your Home Screen.</p>
+        <div class="module-links">
+          <a class="btn small" href="https://github.com/barismd/BariStore-Modules#try-labels" data-t>Try Labels</a>
+          <a href="https://github.com/barismd/BariStore-Modules/blob/main/GUIDE.md" data-t>Build a module</a>
+        </div>
+      </div>
+      <div class="module-demo">
+        <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="15" fill="#1849ab"/>
+          <path fill="#fff" d="M16 12h25l8 8v30a3 3 0 0 1-3 3H18a3 3 0 0 1-3-3V15a3 3 0 0 1 1-3Z"/>
+          <path d="M41 12v9h8" fill="#aecafa"/>
+          <path d="M23 25h11m-11 8h18m-18 8h12" stroke="#315cbd" stroke-width="3.5" stroke-linecap="round"/>
+        </svg>
+        <output id="demo-name" dir="ltr" aria-live="polite">Work Notes</output>
+        <fieldset id="demo-labels">
+          <legend data-t>Display name</legend>
+          <label><input type="radio" name="label-demo" value="Notes"><span>Notes</span></label>
+          <label><input type="radio" name="label-demo" value="Work Notes" checked><span>Work Notes</span></label>
+          <label><input type="radio" name="label-demo" value="Field Notes"><span>Field Notes</span></label>
+        </fieldset>
+      </div>
+    </article>
     <div class="news">
       <div class="card new">
         <div class="top"><span class="sq" style="background:#34C759"><svg viewBox="0 0 24 24"><path d="M5 19v-3M10 19v-6M15 19v-9M20 19V6"/></svg></span><div><h3 data-t>Works on mobile data</h3><p data-t>No Wi-Fi? Apple and downloads go on mobile data, and the device's step asks for Airplane Mode.</p></div></div>
@@ -592,6 +649,13 @@ section > :not(.head) { grid-column:2; min-width:0; }
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (!/iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
   document.documentElement.classList.add("not-ios");
+
+const labelDemo = document.getElementById("demo-labels");
+function previewName() {
+  document.getElementById("demo-name").value = labelDemo.querySelector("input:checked").value;
+}
+labelDemo.addEventListener("change", previewName);
+window.addEventListener("pageshow", previewName);
 
 // Languages: the store's, each in its own name. A catalog, lang/<code>.json, maps a text's English (an element's
 // HTML, spaces made single) to its translation; what it lacks stays English. The choice is kept; else the browser's.

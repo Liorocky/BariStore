@@ -114,7 +114,6 @@
  "Add manually": "Elle ekle",
  "In Clash Mi, Add Profile Link:": "Clash Mi'de Add Profile Link:",
  "You can also use <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.": "Dilerseniz <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a> uygulamasını da kullanabilirsiniz.",
- "Drawn anew, as iOS draws its apps.": "iOS'un kendi uygulamaları gibi yeniden çizildi.",
  "Each app gets the script it needs. Import your own .js, as in StikDebug.": "Her uygulama ihtiyacı olan betiği alır. StikDebug'daki gibi kendi .js dosyanızı içe aktarın.",
  "Install asks which to sign with: your Apple ID or a certificate.": "Yükle hangisiyle imzalanacağını sorar: Apple Kimliğiniz ya da bir sertifika.",
  "Report a problem or suggest something in Options › Help: it opens on GitHub, with the log and photos if you want.": "Seçenekler › Yardım'dan bir sorun bildirin veya bir öneride bulunun: GitHub'da açılır, isterseniz günlük ve fotoğraflarla birlikte.",
@@ -140,5 +139,14 @@
  "Are you sure you want to quit BariStore?": "BariStore'dan çıkmak istediğinize emin misiniz?",
  "A link asks: Add source?": "Kaynak ekleme onayı",
  "A running task, with Cancel": "Çalışan bir görev, Vazgeç ile",
- "Create a link": "Bağlantı oluştur"
+ "Create a link": "Bağlantı oluştur",
+ "New": "Yenilikler",
+ "BariStore Modules": "BariStore Modülleri",
+ "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "Bir modülle uygulamanın iş için kullandığın kopyasına farklı bir ad verebilir, ders uygulamalarını Uygulamalarım’da gruplayabilir veya stüdyona özel sürümler sunabilirsin.",
+ "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "Labels modülünü dene. Bir ad seç ve ana ekranda nasıl görüneceğine bak.",
+ "Try Labels": "Labels’ı dene",
+ "Build a module": "Modül oluştur",
+ "Display name": "Görünen ad",
+ "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "1.6 alfa sürümünde Seçenekler → Modüller bölümünden bir .bsm dosyası ekleyebilir veya topluluk kataloğuna göz atabilirsin.",
+ "Community Modules": "Topluluk modülleri"
 }

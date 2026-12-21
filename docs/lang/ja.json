@@ -114,7 +114,6 @@
  "Add manually": "手動で追加",
  "In Clash Mi, Add Profile Link:": "Clash Miで Add Profile Link：",
  "You can also use <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.": "<a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a> も使用できます。",
- "Drawn anew, as iOS draws its apps.": "iOS純正のAppと同じスタイルで描き直しました。",
  "Each app gets the script it needs. Import your own .js, as in StikDebug.": "各Appに必要なスクリプトが使われます。StikDebugと同じく、独自の.jsも読み込めます。",
  "Install asks which to sign with: your Apple ID or a certificate.": "インストール時に署名の方法を選べます：Apple IDか証明書。",
  "Report a problem or suggest something in Options › Help: it opens on GitHub, with the log and photos if you want.": "オプション › ヘルプで問題を報告したり提案したりできます：GitHubで開き、必要ならログと写真も添えられます。",
@@ -140,5 +139,14 @@
  "Are you sure you want to quit BariStore?": "BariStoreを終了してもよろしいですか？",
  "A link asks: Add source?": "リンクの確認：ソースを追加しますか？",
  "A running task, with Cancel": "実行中のタスクと「キャンセル」",
- "Create a link": "リンクを作成"
+ "Create a link": "リンクを作成",
+ "New": "新機能",
+ "BariStore Modules": "BariStore モジュール",
+ "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "モジュールを使うと、仕事用に複製したアプリの名前を変えたり、授業用アプリを「マイアプリ」にまとめたり、スタジオ限定のビルドを配布したりできます。",
+ "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "ここで Labels モジュールを試せます。名前を選んでホーム画面での表示を確認しましょう。",
+ "Try Labels": "Labels を試す",
+ "Build a module": "モジュールを作る",
+ "Display name": "表示名",
+ "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "1.6 アルファ版で「オプション」→「モジュール」を開くと、.bsm ファイルの追加やコミュニティカタログの閲覧ができます。",
+ "Community Modules": "コミュニティモジュール"
 }

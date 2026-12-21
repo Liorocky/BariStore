@@ -114,7 +114,6 @@
  "Add manually": "手動加入",
  "In Clash Mi, Add Profile Link:": "在 Clash Mi 中：Add Profile Link：",
  "You can also use <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.": "也可以使用 <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>。",
- "Drawn anew, as iOS draws its apps.": "按 iOS 內建 App 的樣子重新繪製。",
  "Each app gets the script it needs. Import your own .js, as in StikDebug.": "每個 App 都會用上它需要的腳本。匯入你自己的 .js，與 StikDebug 相同。",
  "Install asks which to sign with: your Apple ID or a certificate.": "安裝時會詢問用哪個簽署：你的 Apple ID 或憑證。",
  "Report a problem or suggest something in Options › Help: it opens on GitHub, with the log and photos if you want.": "在「選項 › 幫助」中報告問題或提出建議：將在 GitHub 上打開，可附帶日誌和照片。",
@@ -140,5 +139,14 @@
  "Are you sure you want to quit BariStore?": "確定要退出 BariStore 嗎？",
  "A link asks: Add source?": "連結詢問：要添加來源嗎？",
  "A running task, with Cancel": "正在執行的任務，附有「取消」",
- "Create a link": "建立連結"
+ "Create a link": "建立連結",
+ "New": "新功能",
+ "BariStore Modules": "BariStore 模組",
+ "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "模組能重新命名工作用的 App 副本、在「我的 App」中將課程相關的 App 分組，或讓工作室提供私人版本。",
+ "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "在這裡試用 Labels 模組。選擇名稱，預覽它在主畫面上的顯示效果。",
+ "Try Labels": "試用 Labels",
+ "Build a module": "建立模組",
+ "Display name": "顯示名稱",
+ "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "在 1.6 Alpha 版中，開啟「選項」→「模組」即可加入 .bsm 檔案或瀏覽社群目錄。",
+ "Community Modules": "社群模組"
 }

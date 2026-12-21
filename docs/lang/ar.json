@@ -114,7 +114,6 @@
  "Add manually": "إضافة يدويًا",
  "In Clash Mi, Add Profile Link:": "في Clash Mi: ‏Add Profile Link:",
  "You can also use <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.": "يمكنك أيضًا استخدام <a href=\"https://apps.apple.com/app/id1473805438\">a-Shell</a>.",
- "Drawn anew, as iOS draws its apps.": "أُعيد رسمه على طريقة تطبيقات iOS.",
  "Each app gets the script it needs. Import your own .js, as in StikDebug.": "يحصل كل تطبيق على السكربت الذي يحتاجه. استورد ملف ‎.js الخاص بك، كما في StikDebug.",
  "Install asks which to sign with: your Apple ID or a certificate.": "يسأل التثبيت بأيهما يوقّع: معرف Apple أو شهادة.",
  "Report a problem or suggest something in Options › Help: it opens on GitHub, with the log and photos if you want.": "أبلغ عن مشكلة أو اقترح شيئًا من الخيارات › المساعدة: يُفتح على GitHub، مع السجل والصور إن أردت.",
@@ -140,5 +139,14 @@
  "Are you sure you want to quit BariStore?": "هل تريد بالتأكيد إنهاء BariStore؟",
  "A link asks: Add source?": "رابط يسأل: هل تريد إضافة المصدر؟",
  "A running task, with Cancel": "مهمة قيد التشغيل، مع إلغاء",
- "Create a link": "إنشاء رابط"
+ "Create a link": "إنشاء رابط",
+ "New": "الجديد",
+ "BariStore Modules": "وحدات BariStore",
+ "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "يمكن للوحدة تغيير اسم نسخة التطبيق المخصصة للعمل أو تجميع تطبيقات الدرس في «تطبيقاتي» أو إتاحة إصدارات خاصة لاستوديو تطوير.",
+ "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "جرّب وحدة Labels هنا. اختر اسمًا لترى كيف سيظهر على الشاشة الرئيسية.",
+ "Try Labels": "تجربة Labels",
+ "Build a module": "إنشاء وحدة",
+ "Display name": "الاسم المعروض",
+ "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "في إصدار 1.6 ألفا، افتح الخيارات ← الوحدات لإضافة ملف ‎.bsm أو تصفح دليل المجتمع.",
+ "Community Modules": "وحدات المجتمع"
 }
