@@ -160,6 +160,15 @@
  ],
  "news": [
   {
+   "identifier": "baristore-modules-1.6",
+   "title": "BariStore 1.6 — Introducing Modules",
+   "caption": "Build a store with account-protected downloads, add an “Install with…” button for a companion app, or add a Shortcut. Modules can request changes to app resources, Info.plist and supported entitlements before signing. Review permissions and choose which changes to apply. Open Options → Modules to get started. Read the full announcement for examples and a developer guide.",
+   "date": "2026-12-21",
+   "tintColor": "5856D6",
+   "url": "https://barismd.github.io/BariStore/news.html#modules",
+   "notify": false
+  },
+  {
    "identifier": "baristore-1.5.0",
    "title": "BariStore 1.5.0",
    "caption": "BariStore now works on mobile data too: it talks to Apple and downloads there, then asks for Airplane Mode for the step on the device. Sources can be imported and exported in bulk, up to 500 at once from a TXT or JSON list. Plus many fixes and optimizations. Update it in My Apps › Updates.",
