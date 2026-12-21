@@ -43,7 +43,7 @@ jobs:
           PAYMENTS_JSON: ${{ secrets.PAYMENTS_JSON }}
         run: |
           test ! -L build.py && test ! -L supporters.json || exit 1
-          echo "97d77e1e19959f40f0d619550fb5dafd021b27c4950927c17c84c3ff774be5be  build.py" | sha256sum -c -
+          echo "2f33fb33aa84632873b353b81e353f4175a6a943d61ae85a34ae3a48e49255c2  build.py" | sha256sum -c -
           python3 -I build.py
       - if: steps.ready.outputs.yes == 'true'
         name: Publish only the ranking
