@@ -37,7 +37,7 @@ Example install input
 {"event":"install","bundleID":"org.demo.notes","version":"1.0","build":"","values":{"edition":1},"preferences":{"compact":false},"options":{"removeExtensions":false,"increasedMemory":false}}
 ```
 
-Only enabled choices appear. Each value is a 1-based index. A program can implement only commands with an empty outputs array. Messages appear as plain text inside a host dialog. Program output is validated again by BariStore. Two processors cannot own the same output group.
+Only enabled choices appear. Each value is a 1-based index. For a command-only program, set `outputs` to `[]`. To handle commands and installations together, declare the installation outputs and handle both events. Messages appear as plain text inside a host dialog. Program output is validated again by BariStore. Two processors cannot own the same output group.
 
 **Limits** — 128 KiB program, 32 KiB input and output each, 1–16 memory pages with an explicit maximum, 1.2 seconds per worker. No imports, start function, tables, network, DOM, file handles, provider sessions or signing identities. A failed worker stops the request. Programs run only on the user's command or selected installation path.
 
@@ -65,4 +65,4 @@ Process your own app in your build system. You can publish a complete build with
 ]
 ```
 
-Replace the hash with the actual lowercase SHA-256. Users can select a build in the version picker. To choose from code, declare `build` in outputs and return `{"changes":{"build":"Studio"}}`. The review displays the host and digest. After approval BariStore downloads the chosen IPA, checks the digest and original ID, applies local changes and signs it. The program cannot redirect an arbitrary local IPA or upload it. For private builds use the [provider protocol](reference.md#offer-a-private-download-alpha4).
+Replace the hash with the actual lowercase SHA-256. Users can select a build in the version picker. To choose from code, declare `build` in outputs and return `{"changes":{"build":"Studio"}}`. The review displays the host and digest. After approval BariStore downloads the chosen IPA, checks the digest and original ID, applies local changes and signs it. The program cannot redirect an arbitrary local IPA or upload it. For private builds use the [provider protocol](reference.md#offer-a-private-download).

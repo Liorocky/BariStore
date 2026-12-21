@@ -1,5 +1,8 @@
 name: Public supporter rankings
 on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/supporters.yml"]
   schedule:
     - cron: "41 */6 * * *"
   workflow_dispatch:
@@ -17,10 +20,17 @@ jobs:
       - id: ready
         env:
           GH_READ: ${{ secrets.SPONSORS_TOKEN }}
-          COFFEE: ${{ secrets.COFFEE_TOKEN }}
-          PUBLIC: ${{ vars.COFFEE_PUBLIC_FLAG }}
+          COFFEE: ${{ secrets.COFFEE_READ_TOKEN }}
         run: |
-          if [[ -n "$GH_READ" && -n "$COFFEE" && -n "$PUBLIC" ]]; then echo 'yes=true' >> "$GITHUB_OUTPUT"; else echo '::notice::Rankings not configured'; fi
+          missing=()
+          [[ -n "$GH_READ" ]] || missing+=(SPONSORS_TOKEN)
+          [[ ${#COFFEE} -ge 32 ]] || missing+=(COFFEE_READ_TOKEN)
+          if (( ${#missing[@]} )); then
+            echo "::notice::Ranking unchanged. Missing or invalid settings: ${missing[*]}"
+            echo "Ranking unchanged. Check ${missing[*]}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'yes=true' >> "$GITHUB_OUTPUT"
+          fi
       - if: steps.ready.outputs.yes == 'true'
         uses: actions/checkout@v4
         with:
@@ -29,12 +39,11 @@ jobs:
         name: Refresh public names
         env:
           SPONSORS_TOKEN: ${{ secrets.SPONSORS_TOKEN }}
-          COFFEE_TOKEN: ${{ secrets.COFFEE_TOKEN }}
-          COFFEE_PUBLIC_FLAG: ${{ vars.COFFEE_PUBLIC_FLAG }}
+          COFFEE_READ_TOKEN: ${{ secrets.COFFEE_READ_TOKEN }}
           PAYMENTS_JSON: ${{ secrets.PAYMENTS_JSON }}
         run: |
           test ! -L build.py && test ! -L supporters.json || exit 1
-          echo "6540942478b4eb3f2ea66e9b4018bfdd53f98d164b97d9363951e466b33d3477  build.py" | sha256sum -c -
+          echo "2f33fb33aa84632873b353b81e353f4175a6a943d61ae85a34ae3a48e49255c2  build.py" | sha256sum -c -
           python3 -I build.py
       - if: steps.ready.outputs.yes == 'true'
         name: Publish only the ranking

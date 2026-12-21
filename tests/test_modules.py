@@ -422,6 +422,29 @@ class Modules(unittest.TestCase):
                 b.transfer(self.a,request)
             self.assertEqual(afc.return_value.write_file.call_count,2)
 
+    def test_transfer_without_processor_or_install_selection(self):
+        from baristore.pairing import flow
+        from baristore.sign import p12
+        self.add(processor={}, settings={}, requests=["pairing","certificate"], folder=[OTHER],
+                 destination={"scheme":"example","mode":"with","all":[OTHER]})
+        self.assertFalse(b.controls(b.active(MID)["manifest"]))
+        bid = OTHER + ".renamed"
+        target = install.Installed(name="Second", bundle_id=bid, original_id=OTHER, cert_serial="X")
+        self.a.ask.return_value = "Share"
+        self.a.signing_cert.return_value.serial = "X"
+        with patch.object(install,"installed",return_value=[target]), patch.object(services,"app_container") as afc, \
+             patch.object(services,"installed_apps",return_value=[dict(CFBundleIdentifier=bid,Path="/A",SignerIdentity="X")]), \
+             patch.object(flow,"load_record") as record, patch.object(p12,"pkcs12",return_value=b"test"), \
+             patch.object(install,"p12_password",return_value="test"):
+            record.return_value.remote_only_xml.return_value = b"pair"
+            for kind in ("pairing", "certificate"):
+                b.transfer(self.a, dict(id=MID,recipient=bid,kind=kind,rev=self.m.rev))
+            self.assertEqual([c.args[0] for c in afc.return_value.write_file.call_args_list],
+                             ["/Documents/BariStore-Pairing.plist", "/Documents/BariStore-Certificate.p12"])
+            self.assertEqual([c.args[1] for c in afc.call_args_list], [bid, bid])
+            self.a.signing_cert.assert_called_once_with("X")
+            self.assertEqual(sum(c.args[-1] == ["Share","Cancel"] for c in self.a.ask.call_args_list), 2)
+
     def test_wrong_certificate(self):
         self.add(requests=["certificate"])
         target=install.Installed(name="Second",bundle_id=OTHER,cert_serial="X",installed_at=23)

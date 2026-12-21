@@ -42,6 +42,51 @@ class Availability(unittest.TestCase):
         for urls in ([], self.servers * 2, ["https://x%d.org" % i for i in range(33)]):
             self.assertFalse(ani.valid_feed(dict(self.data, servers=urls), self.now))
 
+    def test_apple_lookup_503_retry(self):
+        import plistlib
+        with patch.object(gsa, "http_client") as client, patch.object(gsa.time, "sleep") as pause:
+            down, ok = Mock(status=503, ok=False), Mock(status=200, ok=True)
+            ok.read.return_value = plistlib.dumps({"urls": {"test": "ok"}})
+            get = client.return_value.get
+            get.side_effect = [down, ok, down, down]
+            adv = {"client_info": "test", "user_agent": "test"}
+            self.assertEqual(gsa.GrandSlam(self.servers[0], adv, ani.ADVERTISED).url("test"), "ok")
+            pause.assert_called_once_with(2)
+            with self.assertRaisesRegex(gsa.UrlBagFailed, "gsa.apple.com: HTTP 503"):
+                gsa.GrandSlam(self.servers[0], adv, ani.ADVERTISED)
+            self.assertEqual(get.call_count, 4)
+            client.return_value.post.assert_not_called()
+
+    def test_refresh_404_preserves_identity_and_remembers_fallback(self):
+        self.cache_list()
+        a = ani.Anisette(self.servers[0], {"client_info": "test"})
+        a.adi_pb = b"existing"
+        client = Mock()
+        down, ok = Mock(status=404, ok=False), Mock(status=200, ok=True)
+        ok.json.return_value = {"result":"Headers", "X-Apple-I-MD":"otp", "X-Apple-I-MD-M":"machine"}
+        client.post.side_effect = [down, ok, ok]
+        with patch.object(ani, "_download", return_value=self.data):
+            self.assertEqual(a.headers(client, None).machine_id, "machine")
+            restored = ani.Anisette(a.server, a.info)
+            restored.headers(client, None)
+        self.assertEqual(restored.adi_pb, b"existing")
+        self.assertEqual([c.args[0] for c in client.post.call_args_list],
+                         [s+"/v3/get_headers" for s in self.servers + self.servers[1:]])
+        self.assertEqual(client.post.call_args_list[0].kwargs["json"], client.post.call_args_list[1].kwargs["json"])
+
+    def test_legacy_route_404_refreshes_feed_before_fallback(self):
+        self.data["servers"] = self.servers[:1]
+        self.cache_list()
+        adv = {"client_info":"test","user_agent":"test"}
+        a = ani.Anisette(self.servers[0], adv)
+        a.adi_pb = b"existing"
+        a._save()
+        new = dict(self.data, servers=self.servers[1:], checked_at=self.now)
+        with patch.object(ani, "_download", return_value=new), patch.object(
+                ani, "advertised", side_effect=[RuntimeError("HTTP 404"), adv]) as query:
+            self.assertEqual(ani.advertised_for(None, a.server, ani.ADVERTISED), adv)
+            self.assertEqual([c.args[1] for c in query.call_args_list], self.servers)
+
     def test_cache_rollback_and_expiry(self):
         self.cache_list()
         with patch.object(ani, "_download", return_value=dict(self.data, checked_at=self.now - 200,

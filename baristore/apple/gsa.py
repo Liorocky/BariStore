@@ -137,11 +137,21 @@ class GrandSlam:
         self.info = a.info
         self.recent = None
         try:
-            r = self.http.get(URL_BAG, headers=self.base_headers(False))
-            text = r.read()
+            # Retry only the idempotent discovery request. No credentials or OTPs.
+            for attempt in range(2):
+                r = self.http.get(URL_BAG, headers=self.base_headers(False))
+                text = r.read()
+                if r.status != 503 or attempt:
+                    break
+                log("gsa: Apple lookup returned HTTP 503, retrying in 2 s")
+                time.sleep(2)
+            if r.status == 503:
+                raise UrlBagFailed("Apple sign-in is unavailable (gsa.apple.com: HTTP 503). Try again later.")
             if not r.ok:
                 raise http.HttpError("HTTP %d" % r.status)
             bag = plistlib.loads(text)
+        except UrlBagFailed:
+            raise
         except http.HttpError as e:
             raise UrlBagFailed("gsa.apple.com: %s" % e) from e
         except Exception as e:
