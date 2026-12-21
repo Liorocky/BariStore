@@ -34,6 +34,7 @@ VIEWS.home_options = () => {
     <div class="card ics" style="margin-top:14px">${navRow("push({kind:'donate'})", sq("heart", COLOURS.pink), t("Support BariStore"))}</div>
     <div class="card ics" style="margin-top:22px">
       ${navRow("push({kind:'sources'})", sq("layers", COLOURS.yellow), t("Sources"), C.sources.filter((s) => !s.off).length)}
+      ${navRow("push({kind:'modules'})", sq("puzzle", COLOURS.indigo), t("Modules"), activeModules().length || "")}
       ${navRow("push({kind:'pairing'})", sq("link", COLOURS.green), t("Pairing"), st.paired ? esc(st.device_name || t("Paired")) : t("Not paired"))}
       ${navRow("push({kind:'enterprises'})", sq("cert", COLOURS.purple), t("Added certificates"), st.enterprise.length || "")}
       ${navRow("push({kind:'install'})", sq("sliders", COLOURS.orange), t("Install options"))}
@@ -47,7 +48,7 @@ VIEWS.home_options = () => {
       ${navRow("push({kind:'help'})", sq("help", COLOURS.teal), t("Help"))}
       ${navRow("push({kind:'storage'})", sq("box", COLOURS.grey), t("Storage"), cacheBytes != null ? mb(cacheBytes + ipaBytes + offlineBytes) : "")}
       ${navRow("push({kind:'about'})", sq("info", COLOURS.brand), t("About"), ver(S.version))}</div>
-    ${foot(t("MIT licence. No accounts, no analytics: BariStore talks only to Apple, the anisette server and the sources you add."))}`;
+    ${foot(t("MIT licence. No tracking. Optional features contact their configured services."))}`;
 };
 VIEWS.account = () => {
   const st = S.setup, set = S.settings;
@@ -141,7 +142,7 @@ VIEWS.language = () => {
   const row = (code, name) => `<button class="li tap" data-c="${code}" onclick="setLanguage(this.dataset.c)" ${code ? `lang="${code}"` : ""}>
     <span class="grow t">${name}</span>${set === code ? ic("check", "check") : ""}</button>`;
   return pageHtml(t("Language"), `<div class="card">${row("", t("Device language"))}</div>
-    <div class="card" style="margin-top:22px">${LANGUAGES.map(([c, n]) => row(c, n)).join("")}</div>`);
+    <div class="card" style="margin-top:22px">${LANGUAGES.map(([c, n]) => row(c, n)).join("")}</div>${moduleLanguages()}`);
 };
 
 // ---------------------------------------------------------------- JIT scripts
@@ -209,6 +210,7 @@ VIEWS.shortcuts = (p) => {
   const picker = pick ? `<select class="pick" onchange="cur().app=this.value;render()" aria-label="${t("App")}">${opts(apps)}
     ${inLc.length ? `<optgroup label="${t("In LiveContainer")}">${opts(inLc)}</optgroup>` : ""}</select>${profile(pick.id)}` : "";
   return pageHtml(t("Shortcuts"), `<div class="sclist">
+    ${moduleShortcuts(card, runLong)}
         ${card("home", t("BariStore on the Home Screen"), esc(APP),
       `${vpn(t("Optional: then it needs no tap. Set VPN: Connect, Clash Mi."))}${run("baristore", "Yes")}`,
       t("Name it BariStore, then ⓘ › Add to Home Screen."),
@@ -483,6 +485,7 @@ VIEWS.donate = () => pageHtml(t("Support BariStore"), `<div class="card"><div cl
     <div class="card ics" style="margin-top:22px">
       ${navRow(`openOut('${DONATE.coffee}')`, sq("cup", COLOURS.orange), "Buy me a coffee")}
       ${navRow(`openOut('${DONATE.sponsors}')`, sq("heart", COLOURS.pink), "GitHub Sponsors")}</div>
+    ${supporterRows()}
     ${foot(t("Thank you! Telling a friend about BariStore helps too."))}`);
 VIEWS.about = () => pageHtml(t("About"), `<div class="card"><div class="li"><img src="logo.png" alt="" width="44" height="44" style="border-radius:11px">
       <div class="grow"><div class="b">BariStore</div><div class="muted small">${ver(S.version)} · ${esc(APP)}</div></div></div></div>
@@ -491,4 +494,4 @@ VIEWS.about = () => pageHtml(t("About"), `<div class="card"><div class="li"><img
     <div class="card" style="margin-top:22px">
       <button class="li tap danger" onclick="confirmReset()"><span class="grow t">${t("Reset BariStore")}</span></button>
       <button class="li tap danger" onclick="quit()"><span class="grow t">${t("Quit BariStore")}</span></button></div>
-    ${foot(t("MIT licence. No accounts, no analytics: BariStore talks only to Apple, the anisette server and the sources you add."))}`);
+    ${foot(t("MIT licence. No tracking. Optional features contact their configured services."))}`);

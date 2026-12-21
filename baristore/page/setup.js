@@ -14,6 +14,7 @@ function languagePicker() {
     ${LANGUAGES.map(([c, n]) => `<option value="${c}" ${set === c ? "selected" : ""} lang="${c}">${n}</option>`).join("")}</select></label>`;
 }
 async function setLanguage(code) {
+  if (mods.language) await moduleCall("language",{id:""});
   const saved = saveSettings({ language: code });
   useLanguage(wantedLanguage());
   const r = await saved;

@@ -1,7 +1,7 @@
 "use strict";
 // ---------------------------------------------------------------- my apps
 const installedOf = (id) => (S.installed || []).find((x) => x.bundle_id === id);
-const updatesCount = () => (S.updates || []).length + (S.self_update ? 1 : 0);
+const updatesCount = () => moduleUpdates().length + (S.updates || []).length + (S.self_update ? 1 : 0);
 /** An installed app's row: its icon in a ring of the time it has left, its name, version and time left, Refresh. */
 let expiryTimer;
 function watchExpiry() {
@@ -32,7 +32,7 @@ VIEWS.home_apps = (p) => {
       ${sq("refresh", COLOURS.green)}<span class="grow t ell">${t("Refresh all")}</span></button>` : "";
   return `<div class="large"><h1>${t("My Apps")}</h1></div>${banner}
     <div class="card apps mine" style="margin-top:12px">${refresh}${batched(list, p, (i) => `<div class="li tap" data-id="${esc(i.bundle_id)}">${mineRow(i)}</div>`)
-      || `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`}${lcOnDevice() || S.lc_links?.length ? lcRow() : ""}</div>
+      || `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`}${lcOnDevice() || S.lc_links?.length ? lcRow() : ""}${moduleFolders()}</div>
     ${list.length ? foot(t("Touch and hold an app for more.")) : ""}
     ${S.setup.signed_in ? `<div class="card ics" style="margin-top:${list.length ? 14 : 24}px">${navRow("push({kind:'appids'})", sq("idc", COLOURS.teal), t("App IDs"),
       S.app_ids?.list && S.app_ids.free ? t("{0} of {1} left", S.app_ids.left, S.app_ids.max) : "")}</div>` : ""}`;
@@ -325,6 +325,7 @@ function versionChange(from, to) {
       onclick="showVersion(this.dataset.to,this.dataset.from)"><span class="ell">${ver(to)}</span>${chev()}</button>`;
 }
 /** Updates: newer versions from the apps' sources (each on its own track), and a newer BariStore. */
+OPEN.updates = () => { if (activeModules().some(r => r.manifest.updateURL)) moduleCall("check"); };
 VIEWS.updates = (p) => {
   const ups = S.updates || [];
   const rows = batched(ups, p, (u) => `<div class="li">${iconHtml({ name: u.name, icon_url: u.icon_url })}
@@ -337,8 +338,8 @@ VIEWS.updates = (p) => {
       <div class="grow"><div class="b">BariStore</div>${versionChange(S.version, S.self_update)}</div>
       <button class="get" onclick="actShown('update')">${t("Update")}</button></div>` : "";
   const body = p.checking ? `<div class="empty"><div style="position:relative;height:40px"><span class="spin"></span></div>${t("Checking your sources…")}</div>`
-    : rows || self ? `${ups.length > 1 ? `<div class="btns" style="padding-top:4px;padding-bottom:14px"><button class="btn" onclick="haptic();actShown('update_all',{offers:Object.fromEntries(S.updates.map(u=>[u.bundle_id,u.offer]))})">${ic("update")}${t("Update all")}</button></div>` : ""}
-      <div class="card apps" style="--sep:84px">${self}${rows}</div>`
+    : rows || self || moduleUpdates().length ? `${ups.length + moduleUpdates().filter(x=>x.auto).length > 1 ? `<div class="btns" style="padding-top:4px;padding-bottom:14px"><button class="btn" onclick="updateEverything()">${ic("update")}${t("Update all")}</button></div>` : ""}
+      <div class="card apps" style="--sep:84px">${self}${rows}${moduleUpdateRows()}</div>`
     : `<div class="empty">${t("No updates found.")}${p.error ? `<div class="note">${esc(tr(p.error))}</div>` : ""}</div>`;
   return pageHtml(t("Updates"), (p.error && (rows || self) ? `<div class="notice">${esc(tr(p.error))}</div>` : "") + body + `<div class="btns"><button class="btn sec" ${p.checking ? "disabled" : ""} onclick="checkUpdates()">${t("Check for updates")}</button></div>`);
 };
@@ -346,6 +347,7 @@ async function checkUpdates() {
   const p = cur();
   p.checking = true; p.error = ""; render();
   const r = await act("check_updates");
+  if (mods.enabled) await moduleCall("check");
   await loadCatalog();
   p.checking = false; p.error = r.ok ? "" : r.message; render();
 }

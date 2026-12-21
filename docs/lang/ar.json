@@ -141,12 +141,6 @@
  "A running task, with Cancel": "مهمة قيد التشغيل، مع إلغاء",
  "Create a link": "إنشاء رابط",
  "New": "الجديد",
- "BariStore Modules": "وحدات BariStore",
- "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "يمكن للوحدة تغيير اسم نسخة التطبيق المخصصة للعمل أو تجميع تطبيقات الدرس في «تطبيقاتي» أو إتاحة إصدارات خاصة لاستوديو تطوير.",
- "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "جرّب وحدة Labels هنا. اختر اسمًا لترى كيف سيظهر على الشاشة الرئيسية.",
- "Try Labels": "تجربة Labels",
- "Build a module": "إنشاء وحدة",
- "Display name": "الاسم المعروض",
- "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "في إصدار 1.6 ألفا، افتح الخيارات ← الوحدات لإضافة ملف ‎.bsm أو تصفح دليل المجتمع.",
- "Community Modules": "وحدات المجتمع"
+ "Community Modules": "وحدات المجتمع",
+ "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "من الخيارات ← الوحدات يمكنك إضافة مصادر للتطبيقات وتخصيص التثبيت وتجميع التطبيقات وإضافة اختصارات أو ترجمات."
 }

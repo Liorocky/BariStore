@@ -141,12 +141,6 @@
  "A running task, with Cancel": "Uma tarefa em andamento, com Cancelar",
  "Create a link": "Criar link",
  "New": "Novidades",
- "BariStore Modules": "Módulos do BariStore",
- "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "Um módulo pode renomear a cópia de um app que você usa no trabalho, agrupar os apps de uma turma em Meus Apps ou oferecer versões privadas de um estúdio.",
- "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "Experimente o módulo Labels aqui. Escolha um nome para ver como ele ficaria na Tela de Início.",
- "Try Labels": "Testar Labels",
- "Build a module": "Criar um módulo",
- "Display name": "Nome de exibição",
- "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "Na versão alfa 1.6, abra Opções → Módulos para adicionar um arquivo .bsm ou explorar o catálogo da comunidade.",
- "Community Modules": "Módulos da comunidade"
+ "Community Modules": "Módulos da comunidade",
+ "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "Em Opções → Módulos, adicione fontes, personalize instalações, agrupe apps e adicione atalhos ou traduções."
 }

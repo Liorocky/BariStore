@@ -460,3 +460,25 @@ body.down #ovl { visibility: hidden; }
   .duo .btn { gap: 5px; padding-inline: 6px; }
   .dhead .btn.dl { padding-inline: 6px; }
 }
+/* Host-owned module sheets stay inside the normal alert and its gestures. */
+.mbox { text-align:start; max-height: min(48dvh, 430px); overflow-y:auto; overscroll-behavior:contain; overflow-wrap:anywhere; margin-top:10px; }
+.mbox p { line-height:1.4; }
+.mmeta { display:flex; gap:12px; align-items:center; }
+.micon { width:30px; height:30px; border-radius:7px; object-fit:cover; flex:none; vertical-align:middle; }
+.lclink .micon,.lclink .sq { width:20px;height:20px;border-radius:5px; }
+.mgroup { margin-top:20px; }
+.mwarn { color:var(--bad); font-weight:500; font-size:12px; }
+.mpatch { padding:10px 12px; background:var(--bg); border-radius:12px; }
+.mpatch + .mpatch { margin-top:7px; }
+.mperiod { display:flex; background:var(--chip); border-radius:11px; padding:3px; margin-bottom:12px; }
+.mperiod button { flex:1; padding:6px; font-size:14px; border-radius:9px; }
+.mperiod button.on { background:var(--card); font-weight:600; }
+.mrnk { width:27px;height:27px; display:grid;place-items:center;border-radius:50%;font-size:14px; font-weight:650; background:var(--chip); color:var(--muted); }
+.mrnk.high { color:var(--acc); background:color-mix(in srgb,var(--acc) 12%,transparent); }
+
+.mheading { display:flex; align-items:center; gap:9px; margin:20px 4px 8px; font-weight:600; }
+.mheading .micon,.mheading .sq { width:23px; height:23px; border-radius:6px; }
+.mcontrols .grow,.mmeta { overflow-wrap:anywhere; }
+.mrisks { margin:8px 0 0; padding:0; list-style:none; }
+.mrisks li { padding:9px 0; border-top:0.5px solid var(--sep); line-height:1.35; }
+.mrisks .mhigh { font-weight:700; color:var(--bad); }

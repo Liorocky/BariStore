@@ -6,14 +6,14 @@ const CATEGORIES = [["games", "Games", "game", "#2E5BE0"], ["entertainment", "En
   ["social", "Social", "chat", "#0A84FF"], ["lifestyle", "Lifestyle", "heart", "#E84A5F"], ["other", "Other", "sparkle", "#8E8E93"]];
 function categoryOf(a) { const c = (a.category || "").toLowerCase(); return CATEGORIES.some(([k]) => k === c) ? c : "other"; }
 function categoryName(c) { return c === "all" ? t("All apps") : t(CATEGORIES.find(([k]) => k === c)?.[1] || "Other"); }
-const appOf = (key) => C.apps.find((a) => a.key === key);
+const appOf = (key) => catalogApps().find((a) => a.key === key);
 function matches(a, q) {
   q = (q || "").trim().toLowerCase();
   return !q || [a.name, a.developer, a.subtitle, a.bundle_id, ...a.versions.map((v) => v.app_name)]
     .some((x) => (x || "").toLowerCase().includes(q));
 }
 /** BariStore's installs of a store app: from its own catalog entry, or added by hand with its identifier. */
-function copyOf(i, a) { return i.store_key ? i.store_key === a.key : i.original_id === a.bundle_id; }
+function copyOf(i, a) { if(a.module)return !!a.bundle_id && (i.ipa_id||i.original_id)===a.bundle_id; return i.store_key ? i.store_key === a.key : i.original_id === a.bundle_id; }
 function copiesOf(a) { return (S.installed || []).filter((i) => copyOf(i, a)); }
 function isInstalled(a) { return (S.installed || []).some((i) => copyOf(i, a)); }
 /** One line about the app: its subtitle, else its description's first sentence. */
@@ -32,7 +32,7 @@ function appMark(a) {
 function lockup(a, { i = "", name = "", sub = "" } = {}) {
   return `<button class="lock" data-key="${esc(a.key)}" data-i="${i}"
     onclick="openApp(this.dataset.key, this.dataset.i)">${iconHtml(a)}
-    <div class="grow"><div class="nm ell" dir="auto">${esc(name || a.name)}</div><div class="ds ell" dir="auto">${esc(sub || shortText(a) || a.developer || "")}</div></div>
+    <div class="grow"><div class="nm ell" dir="auto">${esc(name || a.name)}</div><div class="ds ell" dir="auto">${esc(a.module?t("Module")+" · "+moduleById(a.module).manifest.name:sub || shortText(a) || a.developer || "")}</div></div>
     ${appMark(a)}</button>`;
 }
 /** A list shows a batch at a time: the next one when its end comes near (scrolling). */
@@ -59,7 +59,7 @@ function tintOf(a) {
   return /^[0-9a-f]{6}$/i.test(h) ? "#" + h : "#2450C8";
 }
 /** Apps not installed (owner, 1.1.0: installed ones live in My Apps); a search finds those too. */
-const notInstalled = () => C.apps.filter((a) => !isInstalled(a));
+const notInstalled = () => catalogApps().filter((a) => !isInstalled(a));
 const newest = (a) => a.versions.reduce((d, v) => String(v.date || "") > d ? String(v.date || "") : d, "");
 VIEWS.home_featured = () => {
   const apps = notInstalled();
@@ -69,7 +69,7 @@ VIEWS.home_featured = () => {
     <button class="circ" onclick="push({kind:'search'})" aria-label="${t("Search")}">${ic("search")}</button>
     <button class="circ" onclick="push({kind:'news'})" aria-label="${t("News")}">${ic("news")}${unseenNews() ? '<span class="cdot"></span>' : ""}</button>
     <button class="circ" onclick="push({kind:'addipa'})" aria-label="${t("Add IPA")}">${ic("ipa")}</button></div>`;
-  if (!C.apps.length) {
+  if (!catalogApps().length) {
     const failed = catalogFailures || offlineNow() || C.sources.some((s) => !s.off && s.error);
     if (failed && !S.refreshing) return head + `<div class="empty" style="padding-top:18vh">${t("Could not load sources.")}
       <div class="btns"><button class="btn" onclick="${catalogFailures ? "loadCatalog()" : "actShown('catalog_refresh')"}">${t("Try again")}</button>
@@ -95,7 +95,7 @@ VIEWS.home_featured = () => {
   // The errors of the fetch that ended, not while a new one runs; no source's address found: one warning (issue 60).
   const errors = S.refreshing ? [] : C.sources.filter((s) => s.error);
   return head + carousel + shelves
-    + `<div class="card ics" style="margin-top:26px">${navRow("push({kind:'category',cat:'all'})", sq("grid", COLOURS.brand), t("All apps"), C.apps.length)}</div>
+    + `<div class="card ics" style="margin-top:26px">${navRow("push({kind:'category',cat:'all'})", sq("grid", COLOURS.brand), t("All apps"), catalogApps().length)}</div>
     ${S.refreshing ? foot(t("updating…")) : ""}
     ${errors.length ? `<div class="notice">${offlineNow() ? offlineText() : errors.map((s) => `${esc(s.name)}: ${esc(tr(s.error))}`).join("<br>")}</div>` : ""}`;
 };
@@ -123,7 +123,7 @@ function setStatusFilter(filter) {
   else render();
   revealSection($(".chiprow"));
 }
-const filteredApps = (p) => p.filter ? C.apps.filter((a) => isInstalled(a) === (p.filter === 2)) : C.apps;
+const filteredApps = (p) => p.filter ? catalogApps().filter((a) => isInstalled(a) === (p.filter === 2)) : catalogApps();
 VIEWS.category = (p) => {
   const list = filteredApps(p).filter((a) => p.cat === "all" || categoryOf(a) === p.cat).sort((a, b) => a.name.localeCompare(b.name));
   return pageHtml(categoryName(p.cat), `${statusFilter(p)}<div class="foot" style="padding-top:0">${plural(list.length, "app")}</div>
@@ -176,6 +176,7 @@ function copyDefaults(app, p) {
   const copy = c?.replace && (S.installed || []).find((i) => i.bundle_id === c.id);
   if (!copy) return;
   const o = p.opts;
+  o.rename = copy.options.rename || "";
   o.increased_memory = !!(copy.options.increased_memory || copy.increased_memory);
   o.remove_extensions = !!copy.options.remove_extensions;
   o.main_profile = !!copy.options.main_profile;
@@ -193,7 +194,9 @@ function defaultVersion(a) {
 }
 /** An app's page; from a source's apps (`from`: its address) with that source's version picked. */
 function openApp(key, version) {
-  if (!appOf(key)) return;
+  const app=appOf(key);
+  if(!app)return;
+  if(app.ipa)return moduleOffer(app);
   push({ kind: "app", key, v: version === "" || version == null ? null : +version });
 }
 OPEN.app = (p) => {
@@ -368,8 +371,9 @@ function advancedHtml(app, p) {
       ${!S.setup.signed_in || info?.state === "ok" && !info.extensions ? "" : toggleRow("opt:main_profile", t("Use main profile"),
         t("Its extensions use the app's App ID and profile: one App ID for all. A few extensions may not work."),
         o.main_profile && !o.remove_extensions, o.remove_extensions, sq("idc", COLOURS.blue))}
-      ${toggleRow("opt:increased_memory", t("Increased Memory Limit"), t("More memory for emulators and LiveContainer, where the device supports it."),
-        o.increased_memory, false, sq("cpu", COLOURS.orange))}
+      ${navRow("renameApp()", sq("idc", COLOURS.indigo), t("Rename App"), esc(o.rename || app.name))}
+      ${toggleRow("opt:increased_memory",t("Increased Memory Limit"),t("More memory for emulators and LiveContainer, where the device supports it."),
+        o.increased_memory, !S.setup.signed_in && !S.setup.enterprise.some(c=>c.memory && c.expires*1000>Date.now()) && !o.increased_memory, sq("cpu",COLOURS.orange))}
       ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep original ID"),
         t("The original ID may be needed for notifications. The App Store copy cannot coexist."),
         o.keep_id, false, sq("bell", COLOURS.red))}
@@ -377,7 +381,7 @@ function advancedHtml(app, p) {
         <div class="muted small">${o.icon ? t("Your picture") : t("The app's own")}</div></div>
         ${o.icon ? `<button class="get" onclick="const o = cur().opts; o.icon = ''; o.icon_url = ''; render()">${t("Reset")}</button>` : ""}
         <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div></div>
-    ${appIds}</div>`;
+    ${processorRows(p)}${appIds}</div>`;
 }
 /** Advanced, closed: what it holds in one line. */
 function advancedSummary(app, p) {
@@ -437,7 +441,7 @@ function lcOnDevice() {
     || (S.device_apps || []).some((d) => isLc(d.bundle_id) || d.name === "LiveContainer");
 }
 // Not on LiveContainer's own pages, its copies' (com.kdt.LiveContainer2, 3) too.
-function hasLiveContainer(app) { return !isLc(app?.bundle_id) && lcOnDevice(); }
+function hasLiveContainer(app) { return !app?.versions?.some(v=>v.account) && !isLc(app?.bundle_id) && lcOnDevice(); }
 /** The install button: Update or Install again when the new build goes over an installed one. */
 function installLabel(app, version, opts) {
   if (hasLiveContainer(app)) return t("Install on device");
@@ -470,11 +474,11 @@ function tooOld(minOs) {
 function installHead(app, p, { title, sub, version, lc }) {
   const label = installLabel(app, version, p.opts);
   const lcApp = catalogApp("com.kdt.livecontainer");
-  const lcLink = hasLiveContainer(app);
-  return `<div class="dhead ins${lcLink ? "" : " solo"}" id="dhead">${iconHtml(app, "i140")}<div class="col"><h1 dir="auto">${esc(title)}</h1>
+  const lcLink = hasLiveContainer(app), targets = moduleTargets(app);
+  return `<div class="dhead ins${lcLink || targets.length ? "" : " solo"}" id="dhead">${iconHtml(app, "i140")}<div class="col"><h1 dir="auto">${esc(title)}</h1>
       <div class="subrow"><span class="sub ell" dir="auto">${esc(sub)}</span></div>
       <div class="acts"><button class="btn dl" onclick="${p.kind === "app" ? "install()" : "installLocal()"}">${ic("dl")}<span class="ell">${label}</span></button>
-        ${lcLink ? `<button class="lclink" onclick="${lc}">${lcApp ? iconHtml(lcApp, "i20") : ic("box")}<span class="ell">${t("Install to LiveContainer")}</span></button>` : ""}
+        ${targets.length ? moduleInstallButton(targets, lcLink) : lcLink ? `<button class="lclink" onclick="${lc}">${lcApp ? iconHtml(lcApp, "i20") : ic("box")}<span class="ell">${t("Install to LiveContainer")}</span></button>` : ""}
       </div></div></div>`;
 }
 /** The bar's middle once the head is scrolled away: the icon and Install. */
@@ -506,7 +510,7 @@ VIEWS.app = (p) => {
     + (v?.warning ? `<div class="notice">${esc(tr(v.warning))}</div>` : "")
     + (tooOld(v?.min_os) ? `<div class="notice bad">${t("This version needs iOS {0}; this device has {1}.", esc(v.min_os), esc(S.ios))}</div>` : "")
     + `<div class="facts">${versionFact(v.version || "—", installedOf(idChoice(a, p.opts)?.id)?.version)}${factBox(t("Size"), v?.size ? Math.round(v.size / 1e6) + " MB" : "—")}
-      ${factBox(t("Extensions"), ext)}${factBox(t("Source"), v?.source || "")}</div>`
+      ${factBox(t("Extensions"), ext)}${factBox(a.module?t("Module"):t("Source"), v?.source || "")}</div>`
     + (a.versions.length > 1 ? versionPicker(a, p, v) : "")
     + (shots.length ? `<div class="shots">${shots.map((u, i) => `<button class="pic${shownPics.has(u) ? "" : " loading"}" aria-label="${t("Screenshots")}" onclick="openViewer(${i})">${pic(u, true)}</button>`).join("")}</div>` : "")
     + (desc ? `<div class="desc${p.more ? " open" : ""}"><p dir="auto">${esc(desc.slice(0, 4000))}</p>
@@ -525,7 +529,7 @@ function installOpts(app, p) {
     toast("Type a custom App ID such as com.example.app.", true);
     return null;
   }
-  return { remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
+  return { rename: o.rename || "", processors: installSelection(p), remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
            main_profile: !!o.main_profile && !o.remove_extensions, keep_id: !!o.keep_id,
            reuse_id: c?.custom ? "" : c?.id || "", custom_id: c?.custom ? o.custom_id.trim() : "",
            reuse_extensions: !!(o.reuse_extensions && extensionsToo(c, p)?.ok) };
@@ -534,7 +538,7 @@ function install() {
   const p = cur(), a = appOf(p.key), o = a && installOpts(a, p);
   if (!o) return;
   const { offer, v: version } = p;
-  chooseSigner(a, async (signer) => {
+  reviewInstall(a, o, async (signer) => {
     haptic();
     const r = await act("install", { key: a.key, version, offer, name: a.name, signer, ...o });
     if (!r.ok) toast(r.message, true);
@@ -616,6 +620,7 @@ function pickIpa() {
 }
 /** Sends the file to BariStore, which keeps it on disk and reads the app inside. */
 function uploadIpa(file) {
+  if(file.size >= 512 * 1024 * 1024) return uploadParts(file);
   const xhr = new XMLHttpRequest();
   adding = { kind: "upload", name: file.name, size: file.size, sent: 0, reading: false, started: Date.now(), xhr };
   renderOverlay();
@@ -635,6 +640,29 @@ function uploadIpa(file) {
   xhr.open("POST", T + "/api/upload");
   xhr.send(file);
 }
+async function uploadParts(file) {
+  const id = [...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,"0")).join("");
+  const base = T + "/api/part?id=" + id, ctl = new AbortController();
+  const a = adding = {kind:"upload", name:file.name, size:file.size, sent:0, reading:false, started:Date.now(), xhr:ctl};
+  renderOverlay();
+  try {
+    let r;
+    while (a.sent < file.size) {
+      const end = Math.min(a.sent+16*1024*1024,file.size);
+      const response = await fetch(base+"&total="+file.size+"&offset="+a.sent,
+        {method:"POST",body:file.slice(a.sent,end),signal:ctl.signal});
+      r = await response.json();
+      if (!r.ok || (end<file.size && r.next!==end)) throw Error(r.message || t("Sending failed."));
+      if (adding!==a) throw Error();
+      a.sent=end; renderOverlay();
+    }
+    if (!r.path) throw Error(t("Sending failed."));
+    adding=null; renderOverlay(); push({kind:"local",ipa:r});
+  } catch(e) {
+    fetch(base+"&cancel=1",{method:"POST",body:""}).catch(()=>{});
+    if(adding===a){adding=null;renderOverlay();toast(e.message||t("Sending failed."),true);}
+  }
+}
 function cancelUpload() { const xhr = adding?.xhr; adding = null; renderOverlay(); xhr?.abort(); }
 OPEN.local = (p) => {
   p.opts = freshOpts();
@@ -653,7 +681,7 @@ VIEWS.local = (p) => {
 function installLocal() {
   const p = cur(), ipa = p.ipa, o = installOpts(ipa, p);
   if (!o) return;
-  chooseSigner(ipa, async (signer) => {
+  reviewInstall(ipa, o, async (signer) => {
     haptic();
     taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "install_local" };
     const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, ...o });
@@ -752,6 +780,7 @@ VIEWS.news = (p) => {
   const sources = [...new Map(all.map((n) => [n.source_url, n.source])).entries()];
   const head = pageHtml(t("News"), "", `<button class="circ" onclick="push({kind:'newssources'})" aria-label="${t("News sources")}">${ic("layers")}</button>`);
   if (!all.length) {
+    if (moduleNews()) return head + moduleNews();
     return head + `<div class="empty" style="padding-top:16vh">${S.refreshing ? t("Loading sources…") : (C.news || []).length
       ? t("News is off for every source that posts it.") : t("No news yet. Sources that post news show it here.")}</div>`;
   }
@@ -766,7 +795,7 @@ VIEWS.news = (p) => {
       <div class="body">${newsSource(n)}<h3 dir="auto">${esc(n.title)}</h3>${n.caption ? `<p dir="auto">${esc(plain(n.caption))}</p>` : ""}</div></button>`;
   })();
   const rows = list.map((n, i) => ({ n, i })).filter(({ i }) => i !== first);
-  return head + chips + card + (rows.length ? `<div class="card">${batched(rows, p, ({ n, i }) => {
+  return head + moduleNews() + chips + card + (rows.length ? `<div class="card">${batched(rows, p, ({ n, i }) => {
     const app = newsApps(n)[0];
     // Its picture over its colour and its app's icon (or a page), which show when the picture fails.
     const th = `<div class="th" style="background:${newsTint(n)}">${app ? iconHtml(app, "i44") : ic("news")}${newsPic(n) ? pic(iconUrl(newsPic(n))) : ""}</div>`;

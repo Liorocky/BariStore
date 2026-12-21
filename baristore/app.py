@@ -248,6 +248,8 @@ class App:
         if not reading:
             switch.recover()
         self.lock = threading.RLock()
+        from .modules import Manager
+        self.modules = Manager()
         self.busy_lock = threading.Lock()
         self.session_lock = threading.Lock()
         self.apple_lock = threading.Lock()
@@ -333,7 +335,7 @@ class App:
             i = self.i
             return {"version": VERSION, "app_name": ashell.app_name(), "languages": ashell.languages(),
                     "ios": ashell.ios_version(),
-                    "boot": boot_id(), "setup": {k: v for k, v in i["setup"].items() if k != "udid"},
+                    "boot": boot_id(), "modules_rev": self.modules.rev, "setup": {k: v for k, v in i["setup"].items() if k != "udid"},
                     "task": i["task"],
                     "question": i["question"], "pairing_code": i["pairing_code"],
                     "pairing_waiting": i["pairing_waiting"], "settings": state.settings(), "installed": entries,
@@ -1014,7 +1016,11 @@ class App:
 
     def _version(self, key, index):
         with self.lock:
-            a = next((a for a in self.i["catalog"] if a["key"] == key), None)
+            if isinstance(key, str) and key.startswith("module:"):
+                from . import modules
+                a = modules.offered(key)
+            else:
+                a = next((a for a in self.i["catalog"] if a["key"] == key), None)
             if a is None:
                 raise TaskError("This app is no longer in the store.")
             if not 0 <= index < len(a["versions"]):
@@ -1031,6 +1037,8 @@ class App:
         """For the install sheet's App ID choice: how many extensions a store
         app has, and how many of them Remove extensions takes out."""
         _, v = self.selected(key, index, expected)
+        if v.get("account"):
+            raise TaskError("Sign in to download this app.")
         if v.get("copy"):
             return {"extensions": 0, "removable": 0}       # a LiveContainer copy has none
         extensions, removable = bundle.extension_counts(store.ipa_names(v))
@@ -1207,7 +1215,7 @@ class App:
             link = {"id": self.link_seq, "window": window, "kind": link.get("kind", ""),
                     "parts": list(link.get("parts", [])), "error": link.get("error", ""), "step": "reading"}
             self.i["link"] = link
-        log("links: %s %s%s" % (link["kind"] or "a broken link", " ".join(link["parts"])[:300],
+        log("links: %s %s%s" % (link["kind"] or "a broken link", "" if link["kind"] in ("action", "module") else " ".join(link["parts"])[:300],
                                 " (window %s)" % window if window else ""))
         threading.Thread(target=self._ready_link, args=(link["id"],), daemon=True, name="link").start()
         return link["id"]
@@ -1267,6 +1275,8 @@ class App:
 
     def _resolve_link(self, link):
         kind, parts = link["kind"], link["parts"]
+        if kind in ("module", "action"):
+            return {"steps": links.steps(kind, parts)}
         if kind == "app":
             got = self._catalog_app(parts[0])
             if got is None:
@@ -1501,19 +1511,34 @@ class App:
             if job.enterprise is None:
                 self.cert_kept = (job.team.id, job.shared[0].cert)
 
-    def install_version(self, key, index, opts, reuse, signer="", expected=None):
+    def install_version(self, key, index, opts, reuse, signer="", expected=None, review=None):
         entry, v = self.selected(key, index, expected)
+        if review and entry.get("module"):
+            from . import modules
+            v = modules.selected_build(self.modules, review, entry, v)
         job = self.job(signer)
         started = time.monotonic()
-        ipa_path = self.fetch(v)
+        if entry.get("module") and v.get("account"):
+            from . import modules
+            self.online()
+            ipa_path = modules.private_download(self, key, v)
+        else:
+            ipa_path = self.fetch(v)
         self.selected(key, index, expected)
         log("install: downloaded in %.1f s" % (time.monotonic() - started))
+        if entry.get("module") or review:
+            from . import modules
+            original = bundle.peek(ipa_path).id
+            if entry.get("module") and original != entry["bundle_id"]:
+                raise TaskError("This version is no longer offered.")
+            opts = modules.approved_options(self.modules, review, opts, original,
+                                            entry["key"] if entry.get("module") else "")
         e = Installed(original_id=entry["bundle_id"], name=v.get("app_name") or entry["name"], version=v["version"],
-                      source_url=v["url"],
+                      source_url="" if entry.get("module") and v.get("sha256") else v["url"],
                       ipa_path=ipa_path, icon_url=entry["icon"], store_key=entry["key"], origin=v["source_url"],
                       channel=v["channel"], version_date=v.get("date", ""))
         opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, v.get("copy") or "",
-                               opts.main_profile, opts.keep_id)
+                               opts.main_profile, opts.keep_id, opts.rename, opts.effects)
         reuse = replacing(e, reuse)
         done = self.sign_and_install(job, ipa_path, opts, reuse, e)
         return done + self.finish(job)
@@ -1576,13 +1601,16 @@ class App:
                                "info": {"extensions": info.extensions, "removable": info.removable}}
         return "%s %s" % (info.name, info.version)
 
-    def install_local(self, path, opts, reuse, signer="", url=""):
+    def install_local(self, path, opts, reuse, signer="", url="", review=None):
         """Installs an IPA the user picked (sent by the page into ipas/), or
         downloaded from `url` (kept: a refresh after its file was cleared
         downloads it again)."""
         from . import icons
         self._received(path)
         info = bundle.peek(path)
+        if review:
+            from . import modules
+            opts = modules.approved_options(self.modules, review, opts, info.id)
         job = self.job(signer)
         e = Installed(original_id=info.id, name=info.name, version=info.version, ipa_path=path,
                       icon_url=icons.ipa_icon_url(path), source_url=url)
@@ -1672,10 +1700,17 @@ class App:
                         "iOS refused %s with its extensions on the main profile." % entry.name, options)
         if pick == each:
             return install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy, False,
-                                   opts.keep_id)
+                                   opts.keep_id, opts.rename, opts.effects)
         if pick == without:
-            return install.Options(True, opts.increased_memory, opts.icon, opts.copy, keep_id=opts.keep_id)
+            return install.Options(True, opts.increased_memory, opts.icon, opts.copy, keep_id=opts.keep_id, rename=opts.rename, effects=opts.effects)
         return None
+
+    def _authorize_handoff(self, entry):
+        def approve(kind, bid, serial):
+            title = "Send the pairing file?" if kind == "pairing" else "Send the signing key and certificate?"
+            if self.ask("choice", title, "%s (%s)" % (entry.name, bid), ["Share", "Cancel"]) != "Share":
+                raise Cancelled()
+        return approve
 
     def _prepare(self, job, ipa, opts, reuse, entry, new):
         """Everything before the device: App IDs, profiles, the signing."""
@@ -1685,12 +1720,18 @@ class App:
             # Signed by another team (an Apple ID's, or a certificate's): iOS refuses an app under the same
             # identifier with another application-identifier, so it is installed anew beside that copy.
             moved, previous = entry.bundle_id, None
+        authorize = self._authorize_handoff(entry)
         if job.enterprise is not None:
+            if opts.increased_memory and job.enterprise.entitlements.get(install.INCREASED_MEMORY) is not True:
+                raise TaskError("This profile does not allow Increased Memory Limit.")
             prepared = enterprise.prepare_and_sign(job.enterprise, ipa, opts, previous, self.step, self.progress)
         else:
             ctx = install.Context(job.apple[0], job.apple[1], job.team, job.udid, job.device_name,
                                   job.device_ids(self.i["device_apps"]), self.asker(), reuse, previous)
+            ctx.authorize = authorize
             prepared = install.prepare_and_sign(ctx, job.shared, ipa, opts, self.step, self.progress)
+        if install.reads_pairing_file(prepared.kind) and flow.load_record():
+            authorize("pairing", prepared.main_id, prepared.cert_serial)
         if not entry.version:
             entry.version = prepared.version
         got = bundle.peek(ipa)
@@ -1699,6 +1740,8 @@ class App:
         entry.ids, entry.increased_memory = prepared.ids, prepared.increased_memory
         entry.profile_groups = getattr(prepared, "profile_groups", {})
         entry.jit_requests, entry.jit_read = prepared.requests, True
+        if opts.rename:
+            entry.name = opts.rename
         entry.team, entry.expires, entry.custom_icon, entry.options = job.team.id, prepared.expires, opts.icon, opts
         return Ready(entry, prepared, opts, new, moved)
 
@@ -2331,6 +2374,8 @@ class App:
         itself (livecontainer://install?url=). iOS lets an app open only one
         other app at a time, so both cannot be sent."""
         app, v = self.selected(key, index, expected)
+        if v.get("account"):
+            raise TaskError("Private downloads cannot be shared.")
         source = next((s for s in store.sources() if s["url"] == v["source_url"]), None)
         listed = None
         if source:
@@ -2964,7 +3009,10 @@ class App:
                 pass
             except OSError:
                 remaining.append(name)
-        for d in (state.path("ipas"), state.path("icons"), icons.custom_dir(), lcapps.icon_dir(), jsjit.folder()):
+        self.modules.pending.clear()
+        self.modules.updates.clear()
+        self.modules.change()
+        for d in (state.path("modules"), state.path("ipas"), state.path("icons"), icons.custom_dir(), lcapps.icon_dir(), jsjit.folder()):
             state.remove_tree(d)
             if os.path.exists(d):
                 remaining.append(d)

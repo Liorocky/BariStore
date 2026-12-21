@@ -651,7 +651,7 @@ function fitBar(el) {
 function pageTitle(p) {
   if (p.kind === "home") return needsSetup() ? "BariStore" : tabName(tab);
   if (p.kind === "setup") return "BariStore";
-  if (p.kind === "app") return C.apps.find((a) => a.key === p.key)?.name || t("Back");
+  if (p.kind === "app") return appOf(p.key)?.name || t("Back");
   if (p.kind === "category") return categoryName(p.cat);
   if (p.kind === "source") return C.sources.find((x) => x.url === p.url)?.name || t("Sources");
   if (p.kind === "installed") return (S.installed || []).find((x) => x.bundle_id === p.id)?.name || t("Back");
@@ -660,6 +660,8 @@ function pageTitle(p) {
   return TITLES[p.kind]?.(p) || t("Back");
 }
 const TITLES = {
+  modules: () => t("Modules"), module: () => t("Module settings"), repositories: () => t("Module repositories"),
+  catalogue: p => p.url?t("Module repositories"):t("Community Modules"), modulesource: () => t("Module sources"),
   search: () => t("Search"), sources: () => t("Sources"), srcimport: () => t("Import sources"), updates: () => t("Updates"), appids: () => t("App IDs"), local: () => t("Add IPA"), addipa: () => t("Add IPA"), news: () => t("News"),
   account: () => t("Apple ID"), pairing: () => t("Pairing"), install: () => t("Install options"), appearance: () => t("Appearance"),
   language: () => t("Language"), shortcuts: () => t("Shortcuts"), help: () => t("Help"), storage: () => t("Storage"), about: () => t("About"),

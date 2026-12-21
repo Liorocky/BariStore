@@ -90,6 +90,28 @@ class Web(unittest.TestCase):
         self.assertEqual(json.loads(data)["busy"], False)
         self.assertTrue(self.web.answers())
 
+    def test_file_chunks(self):
+        src = os.path.join(helpers.scratch("web"), "A.ipa")
+        info = plistlib.dumps({"CFBundleIdentifier":"com.example.a","CFBundleExecutable":"A"})
+        helpers.make_ipa(src,[("Payload/A.app/Info.plist",info,0o644)])
+        with open(src,"rb") as f:
+            data = f.read()
+        def send(offset, part, cancel=False):
+            route = "/%s/api/part?id=%s&total=%d&offset=%d" % (KEY,"d"*32,len(data),offset)
+            if cancel:
+                route += "&cancel=1"
+            return json.loads(self.request("POST",route,part)[1])
+        self.assertEqual(send(0,data[:30])["next"],30)
+        self.assertFalse(send(31,data[31:])["ok"])
+        self.assertTrue(send(0,b"",True)["ok"])
+        self.assertFalse(send(30,data[30:])["ok"])
+        self.assertTrue(send(0,data[:30])["ok"])
+        result = send(30,data[30:])
+        self.assertEqual(result["size"],len(data))
+        with open(result["path"],"rb") as f:
+            self.assertEqual(f.read(),data)
+        os.remove(result["path"])
+
     def test_upload_and_share(self):
         src = os.path.join(helpers.scratch("web"), "A.ipa")
         info = plistlib.dumps({"CFBundleIdentifier": "com.example.a", "CFBundleExecutable": "A",

@@ -141,12 +141,6 @@
  "A running task, with Cancel": "Выполняемая задача с кнопкой «Отменить»",
  "Create a link": "Создать ссылку",
  "New": "Новое",
- "BariStore Modules": "Модули BariStore",
- "A module can give your work copy of an app a different name, group a class’s apps in My Apps or let a studio offer private builds.": "Модуль может переименовать рабочую копию приложения, собрать приложения для курса в разделе «Мои приложения» или дать студии возможность предлагать закрытые сборки.",
- "Try the Labels module here. Pick a name to see how it would look on your Home Screen.": "Попробуйте модуль Labels. Выберите название и посмотрите, как оно будет выглядеть на экране «Домой».",
- "Try Labels": "Попробовать Labels",
- "Build a module": "Создать модуль",
- "Display name": "Название",
- "In the 1.6 alpha, open Options → Modules to add a .bsm file or browse the community catalog.": "В альфа-версии 1.6 откройте «Параметры» → «Модули», чтобы добавить файл .bsm или посмотреть каталог сообщества.",
- "Community Modules": "Модули сообщества"
+ "Community Modules": "Модули сообщества",
+ "Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.": "В разделе «Параметры» → «Модули» можно добавлять источники, настраивать установку, группировать приложения, добавлять быстрые команды и переводы."
 }
