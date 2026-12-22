@@ -1,0 +1,31 @@
+name: English issue policy
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  language:
+    if: github.repository == 'barismd/BariStore'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install pinned offline language detector
+        run: |
+          echo 'lingua-language-detector==2.1.1 --hash=sha256:d55300513d9e2e0e034f6fd6b8cf111ba9faf49ba20cc060d67b403c3d356148' |
+            python -m pip install --no-deps --only-binary=:all: --require-hashes -r /dev/stdin
+      - name: Check the current title and description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: python -I .github/issue_language.py
