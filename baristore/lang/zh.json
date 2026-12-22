@@ -1,4 +1,6 @@
 {
+ "Sign in again": "重新登录",
+ "Apple did not return the current developer team. Your session was not replaced.": "Apple 未返回当前开发团队。已保留原有会话。",
  "Try other servers": "尝试其他服务器",
  "If this server fails, other listed servers may receive your Anisette device data.": "如果此服务器失败，列表中的其他服务器可能会收到你的 Anisette 设备数据。",
  "Unpacking the app": "正在解压应用",

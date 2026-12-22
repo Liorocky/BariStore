@@ -56,7 +56,8 @@ VIEWS.account = () => {
     esc(set.anisette ? set.anisette.replace(/^https?:\/\//, "") : t("Automatic")));
   const body = st.signed_in ? `<div class="card"><div class="li"><div class="grow"><div class="ell b" dir="auto">${esc(st.name || st.email)}</div><div class="muted small ell" dir="auto">${esc(st.name ? st.email : st.team_name || st.team)}</div></div></div></div>
     <div class="card ics" style="margin-top:22px">${navRow("push({kind:'certs'})", sq("cert", COLOURS.purple), t("Apple certificates"))}${anisette}</div>
-    <div class="card" style="margin-top:22px"><button class="li tap danger" onclick="confirmSignOut()"><span class="grow t center">${t("Sign out")}</span></button></div>`
+    <div class="card" style="margin-top:22px"><button class="li tap" onclick="actShown('reauthenticate')"><span class="grow t center">${t("Sign in again")}</span></button>
+      <button class="li tap danger" onclick="confirmSignOut()"><span class="grow t center">${t("Sign out")}</span></button></div>`
     : `<div class="card"><div class="li"><div class="grow muted">${t("Not signed in.")}</div>
       <button class="get fill" onclick="signIn()">${t("Sign in")}</button></div></div>
     <div class="card ics" style="margin-top:22px">${anisette}</div>`;

@@ -165,8 +165,9 @@ of a listener of its own: either comes back only through a loopback VPN.
 and Apple cannot be reached. A task started on the page asks once: **No Wi-Fi**, join Wi-Fi or **Continue on
 mobile data** (Try again looks for Wi-Fi again). Then BariStore does everything with Apple and the downloads on
 mobile data (several apps are all signed first), asks you to **turn on Airplane Mode** for the step on the device
-(the loopback VPN still carries it there), waits for it (or for **Check**, if it is not noticed), installs, and
-says Airplane Mode can go off. A step that needs the internet again in Airplane Mode (a follow-up such as giving
+(the loopback VPN still carries it there), and waits for it (or for **Check**, if it is not noticed).
+After the IPA transfer and the Install command, **turn off Airplane Mode** so iOS can finish online.
+BariStore keeps listening for the result and checks the connection again before sending the next app. A step that needs the internet again in Airplane Mode (a follow-up such as giving
 LiveContainer its certificate, when Apple must be asked) asks you to **turn off Airplane Mode** first. JIT in
 Airplane Mode asks nothing: the device is reached as it is. Pairing, the Shortcuts and BariStore's own checks ask
 for Wi-Fi (pairing cannot work without it: § Pairing).

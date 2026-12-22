@@ -1,7 +1,7 @@
 name: Anisette availability
 on:
   schedule:
-    - cron: '37 */2 * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
   push:
     branches: [anisette]
@@ -22,7 +22,7 @@ jobs:
         with:
           ref: anisette
           persist-credentials: false
-      - name: Check public v3 metadata twice
+      - name: Check consistent v3 metadata twice
         run: python3 -I check.py
       - name: Publish results to anisette only
         env:
@@ -32,6 +32,6 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -- servers.json
           git diff --cached --quiet && exit 0
-          git commit -m "Refresh verified Anisette endpoints" -- servers.json
+          git commit -m "Refresh available Anisette endpoints" -- servers.json
           header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c http.https://github.com/.extraheader="$header" push origin HEAD:refs/heads/anisette

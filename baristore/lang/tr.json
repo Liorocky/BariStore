@@ -1,4 +1,6 @@
 {
+ "Sign in again": "Yeniden giriş yap",
+ "Apple did not return the current developer team. Your session was not replaced.": "Apple mevcut geliştirici ekibini döndürmedi. Oturumunuz değiştirilmedi.",
  "Try other servers": "Diğer sunucuları dene",
  "If this server fails, other listed servers may receive your Anisette device data.": "Bu sunucu çalışmazsa listedeki diğer sunucular Anisette cihaz verilerini alabilir.",
  "Unpacking the app": "Uygulama paketi açılıyor",

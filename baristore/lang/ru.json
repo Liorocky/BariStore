@@ -1,4 +1,6 @@
 {
+ "Sign in again": "Войти снова",
+ "Apple did not return the current developer team. Your session was not replaced.": "Apple не вернула текущую команду разработчиков. Ваш сеанс сохранён.",
  "Try other servers": "Пробовать другие серверы",
  "If this server fails, other listed servers may receive your Anisette device data.": "При сбое другие серверы из списка могут получить данные Anisette вашего устройства.",
  "Unpacking the app": "Распаковка приложения",

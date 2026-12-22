@@ -1,4 +1,6 @@
 {
+ "Sign in again": "再度サインイン",
+ "Apple did not return the current developer team. Your session was not replaced.": "Apple から現在の開発チームの情報が返されませんでした。セッションは変更されていません。",
  "Try other servers": "ほかのサーバーを試す",
  "If this server fails, other listed servers may receive your Anisette device data.": "このサーバーで失敗した場合、リスト内のほかのサーバーに Anisette のデバイスデータが送信されることがあります。",
  "Unpacking the app": "アプリを展開中",

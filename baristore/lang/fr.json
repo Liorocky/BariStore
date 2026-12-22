@@ -1,4 +1,6 @@
 {
+ "Sign in again": "Se reconnecter",
+ "Apple did not return the current developer team. Your session was not replaced.": "Apple n’a pas renvoyé l’équipe de développement actuelle. Votre session a été conservée.",
  "Try other servers": "Essayer d’autres serveurs",
  "If this server fails, other listed servers may receive your Anisette device data.": "En cas d’échec, d’autres serveurs de la liste pourront recevoir les données Anisette de votre appareil.",
  "Unpacking the app": "Décompression de l’app",
