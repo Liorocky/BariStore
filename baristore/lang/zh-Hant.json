@@ -258,6 +258,7 @@
  "Clear stored IPAs?": "清除儲存的 IPA？",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "刪除 BariStore 為每個已安裝 App 保留的 IPA。App 會保留，但沒有 IPA：提高記憶體限制或新圖像需等到下次更新，新憑證會重新下載 App，你添加的 IPA 需要重新添加。",
  "Running checks (network, tunnel, Apple sign-in)…": "正在執行檢查（網路、隧道、Apple 登入）…",
+ "Write the title and description in English.": "請用英文填寫標題和說明。",
  "What did you do, what happened, and what did you expect?": "你做了什麼、發生了什麼、你期望發生什麼？",
  "What would you like BariStore to do, and why?": "你希望 BariStore 做什麼？為什麼？",
  "Title": "標題",

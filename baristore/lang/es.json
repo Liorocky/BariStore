@@ -258,6 +258,7 @@
  "Clear stored IPAs?": "¿Borrar los IPA guardados?",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "Elimina el IPA que BariStore guarda de cada app instalada. Las apps se conservan, pero sin su IPA: el Límite de memoria ampliado o un ícono nuevo esperan a la próxima actualización, un certificado nuevo vuelve a descargar la app y un IPA que agregaste debe agregarse de nuevo.",
  "Running checks (network, tunnel, Apple sign-in)…": "Ejecutando comprobaciones (red, túnel, inicio de sesión en Apple)…",
+ "Write the title and description in English.": "Escribe el título y la descripción en inglés.",
  "What did you do, what happened, and what did you expect?": "¿Qué hiciste, qué pasó y qué esperabas?",
  "What would you like BariStore to do, and why?": "¿Qué te gustaría que hiciera BariStore y por qué?",
  "Title": "Título",

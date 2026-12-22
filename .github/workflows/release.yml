@@ -35,6 +35,8 @@ jobs:
           "$RUNNER_TEMP/ashell/bin/pip" install -q "cryptography==3.4.8" pillow
           for t in tests/test_*.py; do "$RUNNER_TEMP/ashell/bin/python" -I "$t" || exit 1; done
       - name: Publish the release
+        # A same-version follow-up still runs both suites and leaves the published tag intact.
+        if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[no release]')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
