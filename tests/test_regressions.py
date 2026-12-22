@@ -31,6 +31,50 @@ class Changes(unittest.TestCase):
         store.save_sources([])
         self.app = app.App(reading=True)
 
+    def test_missing_apps_are_visible_without_becoming_refresh_targets(self):
+        team = "TESTTEAM01"
+        self.app.i["setup"].update(signed_in=True, team=team)
+        lc = install.Installed(bundle_id="com.kdt.livecontainer." + team, name="LiveContainer")
+        install.save_installed([lc])
+        games = [dict(bundle_id="org.nxnative.%s.%s" % (n, team), name="Pokémon Legends: " + name)
+                 for n, name in enumerate(["Arceus", "Z-A"])]
+        apps = games + [dict(bundle_id=lc.bundle_id, name=lc.name), dict(bundle_id="other.app", name="Other")]
+        self.app.i["device_apps"] = apps  # saved list before the first device check
+        self.assertEqual(self.app.snapshot()["other_apps"], [])
+        self.app.device_apps_seen(apps + games)
+        snap = self.app.snapshot()
+        self.assertEqual(snap.get("other_apps", []), games)
+        self.assertEqual([e["bundle_id"] for e in snap["installed"]], [lc.bundle_id])
+        self.app.i["app_ids"] = {"list": [dict(identifier="other.app", app="Other"),
+                                          dict(identifier="not.installed", app="")]}
+        self.assertEqual(self.app.snapshot()["other_apps"], games + apps[-1:])
+        self.app.i["app_ids"] = None
+        self.app.device_apps_seen(apps[2:])
+        self.assertEqual(self.app.snapshot()["other_apps"], [])
+
+    def test_wifi_lost_reply_for_new_app(self):
+        from unittest.mock import Mock
+        from baristore.device import services
+        bid = "org.nxnative.game.TESTTEAM01"
+        entry = install.Installed(bundle_id=bid, name="Game", ipa_version="1", ipa_build="2")
+        prepared = Mock(path=state.path("test.ipa"), size=100, main_id=bid)
+        ready = app.Ready(entry, prepared, install.Options(), True, None)
+        job = app.Job(object(), None, None, "", "")
+        job.shared[0] = install.Shared(None, [], ["a.shell"])
+        job.shared[0].on_device.append(bid)  # reserved during signing
+        found = dict(CFBundleIdentifier=bid, CFBundleVersion="2", CFBundleShortVersionString="1",
+                     ProfileValidated=True)
+        with patch.object(services, "install", side_effect=services.InstallUnconfirmed()) as send, \
+                patch.object(self.app, "device", return_value=object()), \
+                patch.object(services, "installed_apps", return_value=[found]):
+            self.app._put(job, ready)
+            send.assert_called_once()
+            self.assertEqual([e.bundle_id for e in install.installed()], [bid])
+            job.shared[0] = install.Shared(None, [], [bid])
+            job.signed.clear()
+            with self.assertRaises(services.InstallUnconfirmed):
+                self.app._put(job, ready)
+
     def test_lc_link_is_not_an_installation(self):
         raw = "livecontainer://livecontainer-launch?bundle-name=Demo +.app&container-folder-name=Work"
         self.assertTrue(web.action(self.app, dict(action="lc_link_add", url=raw, label="Demo"), None)["ok"])

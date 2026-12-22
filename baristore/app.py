@@ -288,7 +288,7 @@ class App:
                        "team": "", "team_name": "", "free": None, "udid": "", "device_name": ""},
              "task": None, "question": None, "next_id": 0, "pairing_code": "", "pairing_waiting": False,
              "catalog": store.cached_catalog(), "sources": store.sources(), "refreshing": False,
-             "device_apps": saved_device_apps(), "app_ids": None, "self_update": None, "updated": None,
+             "device_apps": saved_device_apps(), "device_checked": False, "app_ids": None, "self_update": None, "updated": None,
              "news": store.cached_news(), "lc_apps": lcapps.saved(), "imported": None, "catalog_rev": 0,
              "link": None, "added": None}
         record = flow.load_record()
@@ -333,12 +333,23 @@ class App:
             entries.append(d)
         with self.lock:
             i = self.i
+            # A device match alone gives us no signing record or IPA for a refresh (#87).
+            other = []
+            team = i["setup"]["team"]
+            if i["device_checked"] and team and i["setup"]["signed_in"]:
+                seen = {e.bundle_id for e in installed}
+                ids = {a["identifier"] for a in (i["app_ids"] or {}).get("list", []) if a.get("app")}
+                for d in i["device_apps"]:
+                    bid = d["bundle_id"]
+                    if bid and bid not in seen and (bid.endswith("." + team) or bid in ids):
+                        other.append(d)
+                        seen.add(bid)
             return {"version": VERSION, "app_name": ashell.app_name(), "languages": ashell.languages(),
                     "ios": ashell.ios_version(),
                     "boot": boot_id(), "modules_rev": self.modules.rev, "setup": {k: v for k, v in i["setup"].items() if k != "udid"},
                     "task": i["task"],
                     "question": i["question"], "pairing_code": i["pairing_code"],
-                    "pairing_waiting": i["pairing_waiting"], "settings": state.settings(), "installed": entries,
+                    "pairing_waiting": i["pairing_waiting"], "settings": state.settings(), "installed": entries, "other_apps": other,
                     "updates": updates, "device_apps": i["device_apps"], "app_ids": i["app_ids"],
                     "lc_links": lcapps.bookmarks(),
                     "lc_apps": lcapps.with_updates(i["lc_apps"], i["catalog"]), "scripts": jsjit.listed(),
@@ -1837,6 +1848,9 @@ class App:
         session = job.session       # on mobile data: Airplane Mode first (S27), Cancel heard meanwhile
         self.check_cancel()
         absent = False
+        if new and not job.cellular and job.shared[0] is not None:
+            before = job.shared[0].before_signing
+            absent = bool(before) and entry.bundle_id not in before and entry.bundle_id not in job.signed
         if new and job.cellular:
             try:
                 before = _bounded(lambda: install.device_ids(session), 8, "no app list")
@@ -1856,7 +1870,7 @@ class App:
                         end_prompt()
                     self.step("Checking installation", cancel=False)
                     self._drop_session()
-                    session = self.device(airplane=True)
+                    session = self.device(airplane=job.cellular)
                     job._session = session
                     return _bounded(lambda: services.installed_apps(session), 12, "no app list")
 
@@ -2921,6 +2935,7 @@ class App:
             self.forget_missing([d["bundle_id"] for d in listed])
         with self.lock:
             self.i["device_apps"] = listed
+            self.i["device_checked"] = True
         # Kept for the next start: off Wi-Fi the device cannot be asked, and the page offers Install to
         # LiveContainer only where LiveContainer is (it needs neither Wi-Fi nor the loopback VPN).
         try:

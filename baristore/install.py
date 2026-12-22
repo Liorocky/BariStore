@@ -337,6 +337,8 @@ class Shared:
 
     def __init__(self, cert, app_ids, on_device):
         self.cert, self.app_ids, self.on_device = cert, app_ids, on_device
+        # Signing reserves more identifiers in on_device before iOS sees the package.
+        self.before_signing = frozenset(on_device)
 
 
 def shared(portal, team, udid, device_name, session, ask):
