@@ -452,12 +452,59 @@
  ],
  "news": [
   {
+   "identifier": "baristore-anisette-1.6.2",
+   "title": "Trouble connecting to Anisette?",
+   "caption": "BariStore 1.6.2 improves how the app connects to Anisette servers and switches between them. If you still see an error after updating, try Options → Apple ID → Sign in again. You don’t need to sign out first. BariStore keeps your signing certificates.",
+   "date": "2026-12-22",
+   "tintColor": "1565BD",
+   "url": "https://barismd.github.io/BariStore/news/anisette.html",
+   "notify": false,
+   "localized": {
+    "es": {
+     "title": "¿Problemas de conexión con Anisette?",
+     "caption": "BariStore 1.6.2 mejora la conexión con los servidores de Anisette y el cambio entre ellos. Si el error persiste después de actualizar, prueba Opciones → ID de Apple → Volver a iniciar sesión. No hace falta cerrar sesión. BariStore conserva tus certificados de firma."
+    },
+    "fr": {
+     "title": "Des problèmes de connexion à Anisette ?",
+     "caption": "BariStore 1.6.2 améliore la connexion aux serveurs Anisette et le passage d’un serveur à l’autre. Si l’erreur persiste après la mise à jour, essayez Options → Compte Apple → Se reconnecter. Vous n’avez pas besoin de vous déconnecter. BariStore conserve vos certificats de signature."
+    },
+    "pt": {
+     "title": "Problemas de ligação ao Anisette?",
+     "caption": "O BariStore 1.6.2 melhora a ligação aos servidores Anisette e a troca entre eles. Se o erro persistir após a atualização, experimente Opções → ID Apple → Entrar novamente. Não precisa de terminar sessão. O BariStore mantém os seus certificados de assinatura."
+    },
+    "tr": {
+     "title": "Anisette bağlantı sorunu mu yaşıyorsunuz?",
+     "caption": "BariStore 1.6.2’de Anisette sunucularına bağlantıyı ve sunucular arası geçişi iyileştirdik. Güncellemeden sonra hata devam ederse Seçenekler → Apple Kimliği → Yeniden giriş yap seçeneğini deneyin. Çıkış yapmanız gerekmez. İmzalama sertifikalarınız korunur."
+    },
+    "ru": {
+     "title": "Проблемы с подключением к Anisette?",
+     "caption": "В BariStore 1.6.2 улучшены подключение к серверам Anisette и переключение между ними. Если после обновления ошибка повторится, выберите Параметры → Apple ID → Войти снова. Выходить из учётной записи не нужно. Сертификаты подписи сохранятся."
+    },
+    "ja": {
+     "title": "Anisette に接続できない場合",
+     "caption": "BariStore 1.6.2 では、Anisette サーバーへの接続と切り替えを改善しました。アップデート後もエラーが続く場合は、オプション → Apple ID → 再度サインイン をお試しください。サインアウトは不要で、署名用証明書も保持されます。"
+    },
+    "zh": {
+     "title": "连接 Anisette 时遇到问题？",
+     "caption": "BariStore 1.6.2 优化了 Anisette 服务器的连接和切换。如果更新后仍然报错，请尝试「选项 → Apple ID → 重新登录」。无需先退出登录，签名证书也会保留。"
+    },
+    "zh-Hant": {
+     "title": "連線至 Anisette 時遇到問題嗎？",
+     "caption": "BariStore 1.6.2 改善了 Anisette 伺服器的連線與切換。如果更新後仍出現錯誤，請嘗試「選項 → Apple ID → 重新登入」。無須先登出，簽署憑證也會保留。"
+    },
+    "ar": {
+     "title": "هل تواجه مشكلة في الاتصال بخوادم Anisette؟",
+     "caption": "حسّنّا الاتصال بخوادم Anisette والتبديل بينها في BariStore 1.6.2. إذا استمر الخطأ بعد التحديث، جرّب الخيارات ← معرف Apple ← تسجيل الدخول مجددًا. لا حاجة إلى تسجيل الخروج أولًا، وستبقى شهادات التوقيع محفوظة."
+    }
+   }
+  },
+  {
    "identifier": "baristore-modules-1.6",
    "title": "BariStore 1.6 — Introducing Modules",
    "caption": "Build a store with account-protected downloads, add an “Install with…” button for a companion app, or add a Shortcut. Modules can request changes to app resources, Info.plist and supported entitlements before signing. Review permissions and choose which changes to apply. Open Options → Modules to get started. Read the full announcement for examples and a developer guide.",
    "date": "2026-12-21",
    "tintColor": "5856D6",
-   "url": "https://barismd.github.io/BariStore/news.html#modules",
+   "url": "https://barismd.github.io/BariStore/news/modules.html",
    "notify": false
   },
   {
