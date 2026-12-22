@@ -142,10 +142,14 @@ VIEWS.anisette = (p) => {
       ${chosen === url ? ic("check", "check") : ""}</div>`;
   };
   const added = anisetteAdded();
+  const key = select ? "fallback_manual" : "fallback_auto";
   return pageHtml(t("Anisette server"), `<p class="foot" style="padding-top:0">${t("Anisette provides device data for sign-in. Your Apple ID and password are not sent to the server.")}</p>
     <div class="seg" style="margin-top:14px"><button class="${select ? "" : "on"}" onclick="anisetteMode('auto')">${t("Automatic")}</button>
       <button class="${select ? "on" : ""}" onclick="anisetteMode('select')">${t("Manual")}</button></div>
-    ${!select ? foot(t("The list updates automatically. If a server fails, BariStore tries another.")) + error("mode") : `
+    <div class="card" style="margin-top:14px">${toggleRow(key, t("Try other servers"),
+      t("If this server fails, other listed servers may receive your Anisette device data."),
+      select ? S.settings.fallback_manual === true : S.settings.fallback_auto !== false, !!p.busy)}</div>
+    ${!select ? error("mode") : `
       ${chosen ? "" : foot(t("Pick one. Until then BariStore stays on Automatic."))}
       ${lab(t("Servers"))}<div class="card">${(S.anisette_defaults || []).map((u) => row(u, false)).join("")}</div>
       ${added.length ? `${lab(t("Other servers"))}<div class="card">${added.map((u) => row(u, true)).join("")}</div>` : ""}

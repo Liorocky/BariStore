@@ -165,8 +165,9 @@ of a listener of its own: either comes back only through a loopback VPN.
 and Apple cannot be reached. A task started on the page asks once: **No Wi-Fi**, join Wi-Fi or **Continue on
 mobile data** (Try again looks for Wi-Fi again). Then BariStore does everything with Apple and the downloads on
 mobile data (several apps are all signed first), asks you to **turn on Airplane Mode** for the step on the device
-(the loopback VPN still carries it there), waits for it (or for **Check**, if it is not noticed), installs, and
-says Airplane Mode can go off. A step that needs the internet again in Airplane Mode (a follow-up such as giving
+(the loopback VPN still carries it there), and waits for it (or for **Check**, if it is not noticed).
+After the IPA transfer and the Install command, **turn off Airplane Mode** so iOS can finish online.
+BariStore keeps listening for the result and checks the connection again before sending the next app. A step that needs the internet again in Airplane Mode (a follow-up such as giving
 LiveContainer its certificate, when Apple must be asked) asks you to **turn off Airplane Mode** first. JIT in
 Airplane Mode asks nothing: the device is reached as it is. Pairing, the Shortcuts and BariStore's own checks ask
 for Wi-Fi (pairing cannot work without it: § Pairing).
@@ -386,6 +387,9 @@ over the pairing made by the earlier a-Shell pairing tool (`~/Documents/BariStor
   the device.
 - **No BariStore account is needed.** Optional providers handle sign-in on their own sites. The catalog stays public. BariStore can remember a limited download grant when you opt in. Disconnect provider clears the local grant.
 - **The anisette server never sees your Apple ID.** Options › Anisette server lets you pick one or add your own.
+  Try other servers starts enabled in Automatic and disabled in Manual. Each mode remembers its own choice.
+  When enabled, other listed servers can receive the random identifier and Anisette provisioning data.
+  A metadata check cannot tell whether a server can use your saved identity. A failed check does not sign you out.
 - **Modules request changes.** BariStore validates each supported change and signs the app. Review the publisher, permissions, build and any overrides. A signature identifies the signing key and does not guarantee a safe app. Unsigned packages require manual updates.
 - **Choose recipients carefully.** Modules cannot read your Apple ID, signing keys or pairing file. Each module transfer requires approval. The recipient of a pairing file can access paired device services. A recipient with the exported certificate and its password can use the signing key. Revoking permission cannot recall files already sent.
 - **Check install destinations.** Multiple apps can register the same URL scheme. Only send an IPA to an app you trust. See [module permissions](modules/README.md#before-you-install).

@@ -34,7 +34,7 @@ from ..log import line as log
 
 # Last-resort defaults when both the feed and its cache are unavailable.
 SERVERS = ["https://ani.iloader.app", "https://mac-ani.jkcoxson.com",
-           "https://ani.sidestore.io", "https://anisette.lillq.me"]
+           "https://ani.sidestore.io", "https://ani.sidestore.app"]
 SERVER_LIST = "https://raw.githubusercontent.com/barismd/BariStore/anisette/servers.json"
 _feed_lock = threading.Lock()
 _last_attempt = None
@@ -90,9 +90,9 @@ def refresh(failed=False):
         path = state.path("anisette-list.json")
         old = state.read_json(path)
         current = valid_feed(old, now)
-        if not failed and current and now - old["checked_at"] < 7200:
+        if not failed and current and now - old["checked_at"] < 1800:
             return
-        if _last_attempt and _last_attempt[0] == path and time.monotonic() - _last_attempt[1] < 60:
+        if _last_attempt and _last_attempt[0] == path and time.monotonic() - _last_attempt[1] < (60 if failed or not current else 600):
             return
         _last_attempt = (path, time.monotonic())
         data = _download()
@@ -104,27 +104,51 @@ def refresh(failed=False):
         _feed_lock.release()
 
 
-def routes(preferred=None):
-    selected = chosen()
-    if selected:
+def policy():
+    """Read the selected origin and its fallback permission atomically."""
+    settings = state.settings()
+    url = str(settings.get("anisette") or "").strip().rstrip("/")
+    if url.startswith(("https://", "http://")):
+        return url, settings["fallback_manual"]
+    return None, settings["fallback_auto"]
+
+
+def chosen():
+    return policy()[0]
+
+
+def refresh_routes():
+    selected, allow = policy()
+    if not selected or allow:
+        refresh()
+
+
+def _routes(selected, allow, preferred):
+    if selected and not allow:
         return [selected]
     urls = servers()
-    return ([preferred] if preferred in urls else []) + [s for s in urls if s != preferred]
+    first = selected or (preferred if preferred in urls else urls[0])
+    return [first] + [s for s in urls if s != first] if allow else [first]
+
+
+def routes(preferred=None):
+    return _routes(*policy(), preferred)
 
 
 def attempts(preferred=None):
-    """Re-read the list once on failure, never retry the same origin in this pass."""
-    selected = chosen()
-    if selected:
-        yield selected
-        return
+    """Do not widen fallback during an operation, even if preferences change."""
+    selected, allow = policy()
     seen = set()
     while len(seen) < 32:
-        origin = next((s for s in routes(preferred) if s not in seen), None)
-        if not origin or chosen():
+        if seen and policy() != (selected, allow):
+            return
+        origin = next((s for s in _routes(selected, allow, preferred) if s not in seen), None)
+        if not origin:
             return
         seen.add(origin)
         yield origin
+        if not allow:
+            return
         if len(seen) == 1:
             refresh(failed=True)
 
@@ -140,13 +164,6 @@ CURRENT_MAC_USER_AGENT = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
 STOCK_CLIENTS = ("<MacBookPro13,2> <macOS;13.1;22C65>", "<MacBookPro15,1> <Mac OS X;10.15.2;19C57>")
 
 
-def chosen():
-    """The server chosen in Options › Anisette server, if any: sign-in then
-    uses only it."""
-    url = str(state.settings().get("anisette") or "").strip().rstrip("/")
-    return url if url.startswith(("https://", "http://")) else None
-
-
 def added():
     """The servers the user added (with one chosen before that list existed)."""
     out = [u for u in state.settings().get("anisette_servers") or [] if isinstance(u, str)]
@@ -157,10 +174,8 @@ def added():
 
 
 def fallbacks(server):
-    """The servers asked for the headers of an identity `server` made when it
-    does not answer: in Manual (a server chosen in Options) only that one,
-    else BariStore's others."""
-    return [s for s in routes() if s != server]
+    """The servers asked for the headers of an identity `server` made, subject to the current fallback setting."""
+    return [s for s in routes(server) if s != server]
 
 
 def android_adi(info):
@@ -210,9 +225,10 @@ def advertised(client, server):
             r.close()
             raise http.HttpError("HTTP %d" % r.status)
         info = r.json()
-    except http.HttpError as e:
+    except (http.HttpError, OSError, ValueError, RecursionError) as e:
         raise RuntimeError("%s: %s" % (server, e)) from e
-    if not isinstance(info, dict) or not isinstance(info.get("client_info"), str):
+    if (not isinstance(info, dict) or not isinstance(info.get("client_info"), str) or
+            not isinstance(info.get("user_agent", ""), str)):
         raise RuntimeError("%s: bad client_info" % server)
     info = {"client_info": info["client_info"], "user_agent": str(info.get("user_agent") or "")}
     if any(len(v) > 512 or not v.isascii() or not v.isprintable() for v in info.values()):
@@ -226,8 +242,7 @@ def advertised_for(client, server, claim):
     """What `server` advertises, for a saved session from before its route
     kept it; when it does not answer, what a fallback advertises if `claim`
     with it gives an identity `server` made here."""
-    if not chosen():
-        refresh()
+    refresh_routes()
     first = None
     for other in attempts(server):
         try:
@@ -270,7 +285,7 @@ class Anisette:
                 d = plistlib.load(f)
             if len(d["keychain_identifier"]) == 16 and d["adi_pb"]:
                 self.keychain_id, self.adi_pb = bytes(d["keychain_identifier"]), bytes(d["adi_pb"])
-            if d.get("via") in fallbacks(server):
+            if d.get("via") and d["via"] in fallbacks(server):
                 self.via = d["via"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -315,11 +330,10 @@ class Anisette:
     def headers(self, client, gs, sim=None):
         """Fresh headers, provisioning first when needed. With `sim`, the
         server first applies the resync data GrandSlam sent with an hsc 434."""
-        if not chosen():
-            refresh()
+        refresh_routes()
         for _ in range(3):
             if self.adi_pb is None:
-                if self.server not in routes():
+                if self.server not in routes(self.server):
                     raise RuntimeError("no anisette server answered")
                 self._provision(gs)
             body = {"identifier": base64.b64encode(self.keychain_id).decode(),
@@ -345,17 +359,24 @@ class Anisette:
         server can say it is lost (-45061): another that refuses it (a
         different ADI) is passed over."""
         first = None
+        failures = {}
         for server in attempts(self.via):
             try:
                 reply = self._get_headers(client, server, body)
             except RuntimeError as e:
                 log("anisette: %s" % e)
+                status = re.search(r"HTTP [0-9]{3}\b", str(e))
+                kind = status.group() if status else "unavailable or invalid response"
+                failures[kind] = failures.get(kind, 0) + 1
                 first = first or e
                 continue
             if reply.get("result") != "Headers":
                 if server == self.server and "-45061" in str(reply.get("message") or ""):
                     return reply
-                log("anisette: %s cannot use this identity" % server)
+                code = re.search(r"(?<![0-9])-\d{4,6}(?![0-9])", str(reply.get("message") or ""))
+                kind = "no headers" + (" (" + code.group() + ")" if code else "")
+                log("anisette: %s %s" % (server, kind))
+                failures[kind] = failures.get(kind, 0) + 1
                 first = first or RuntimeError("%s: anisette server refused" % server)
                 continue
             if server != self.via:
@@ -364,19 +385,22 @@ class Anisette:
                 if self.adi_pb is not None:
                     self._save()
             return reply
-        if chosen() and first:
+        selected, allow = policy()
+        if selected and not allow and first:
             raise RuntimeError("%s. Try Auto in Options → Anisette server." % first) from first
         if first:
-            raise RuntimeError("No compatible anisette server answered. First error: %s" % first) from first
+            summary = ", ".join("%s × %d" % item for item in failures.items())
+            raise RuntimeError("No compatible anisette server answered (%s). First error: %s" %
+                               (summary, first)) from first
         raise RuntimeError("no anisette server answered")
 
     def _get_headers(self, client, server, body):
         """Try another endpoint promptly in automatic mode; retry a pinned one."""
-        limit = 3 if len(routes()) == 1 else 1
+        limit = 2 if len(routes(server)) == 1 else 1
         for asked in range(1, limit + 1):
             try:
                 r = client.post(server + "/v3/get_headers", json=body, timeout=10, redirects=0)
-                if r.status >= 500 and asked < limit:
+                if r.status in (502, 503, 504) and asked < limit:
                     r.read()
                     log("anisette: %s answered %d; asking again" % (server, r.status))
                     time.sleep(1)

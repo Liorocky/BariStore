@@ -611,7 +611,7 @@ QUIET = frozenset((
     "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
-    "pair", "login", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
+    "pair", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
     "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate"))
 BUSY = "BariStore is busy with another task: try again once it ends."
@@ -671,6 +671,8 @@ def action(app, r, web):
             return ok("connected")
         if name == "pair":
             return started("Pairing", lambda a: a.pair())
+        if name == "reauthenticate":
+            return started("Signing in", lambda a: a.reauthenticate(), retry={"action": name}, renew=False)
         if name == "login":
             email, password = _s(r, "email"), _s(r, "password")
             if not email or not password:

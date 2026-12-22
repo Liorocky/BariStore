@@ -1676,6 +1676,26 @@ class MobileData(NetCase):
         t.join(10)
         self.assertEqual(out, ["session"])
 
+    def test_mobile_data_returns_during_vpn_reconnect(self):
+        a = self.app
+        self.net.update(cellular=False, wifi=False)
+        calls = []
+        def reconnect():
+            calls.append("vpn")
+            self.net["cellular"] = True
+            self.net["wifi"] = len(calls) > 1
+        a.vpn_back = reconnect
+        a.device = lambda **kw: calls.append("device") or "ok"
+        def wait(kind, step, ready, note=""):
+            if calls:
+                self.assertFalse(ready())
+                self.net["wifi"] = True
+            self.assertTrue(ready())
+            return False
+        a.wait_for = wait
+        self.assertEqual(self.in_task(a.airplane), "ok")
+        self.assertEqual(calls, ["vpn", "vpn", "device"])
+
     def test_check_ends_a_wait_at_once(self):
         a, calls = self.app, []
         a.device = lambda wait=True, airplane=False, force=False: calls.append(force) or "session"

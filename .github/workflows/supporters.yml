@@ -26,8 +26,9 @@ jobs:
           [[ -n "$GH_READ" ]] || missing+=(SPONSORS_TOKEN)
           [[ ${#COFFEE} -ge 32 ]] || missing+=(COFFEE_READ_TOKEN)
           if (( ${#missing[@]} )); then
-            echo "::notice::Ranking unchanged. Missing or invalid settings: ${missing[*]}"
+            echo "::error::Ranking unchanged. Missing or invalid settings: ${missing[*]}"
             echo "Ranking unchanged. Check ${missing[*]}." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           else
             echo 'yes=true' >> "$GITHUB_OUTPUT"
           fi

@@ -267,6 +267,8 @@ def _install(session, ipa, progress):
             s.send({"Command": "Install", "ClientOptions": {"PackageType": "Developer"}, "PackagePath": remote})
             progress("Installing", None)
             highest, phase = 0, ""
+            last_status = ""
+            log("install: sent the install request to iOS; waiting for a reply")
             while True:
                 try:
                     reply = s.recv(timeout=300)
@@ -277,6 +279,9 @@ def _install(session, ipa, progress):
                     raise ServiceError("install failed: %s %s" % (reply.get("Error") or "error",
                                                                    reply.get("ErrorDescription") or ""))
                 status = reply.get("Status") or ""
+                if status != last_status and isinstance(status, str) and status.isascii() and status.isalpha():
+                    log("install: iOS %s after %.1f s" % (status[:64], time.monotonic() - started))
+                    last_status = status
                 if status == "Complete":
                     if highest < 100:
                         progress("Finishing", None)
