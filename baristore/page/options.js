@@ -302,7 +302,7 @@ const drafts = {};
 OPEN.report = (p) => { p.draft = drafts[p.type] || (drafts[p.type] = { title: "", text: "", logs: true }); };
 VIEWS.report = (p) => {
   const bug = p.type === "bug", d = p.draft;
-  return pageHtml(bug ? t("Report a problem") : t("Request or suggestion"), `<p class="foot" style="padding-top:0">${bug ? t("What did you do, what happened, and what did you expect?") : t("What would you like BariStore to do, and why?")}</p>
+  return pageHtml(bug ? t("Report a problem") : t("Request or suggestion"), `<p class="foot" style="padding-top:0"><strong>${t("Write the title and description in English.")}</strong><br>${bug ? t("What did you do, what happened, and what did you expect?") : t("What would you like BariStore to do, and why?")}</p>
     <div class="card" style="margin-top:14px"><input class="field" maxlength="120" placeholder="${t("Title")}" value="${esc(d.title)}" oninput="cur().draft.title=this.value">
       <textarea class="field" rows="7" maxlength="4000" placeholder="${bug ? t("What happened") : t("Your idea")}" oninput="cur().draft.text=this.value">${esc(d.text)}</textarea></div>
     ${lab(t("Photos"))}<div class="card"><div class="photos" id="photos">${photosHtml(d)}</div></div>
@@ -395,7 +395,8 @@ async function sendReport() {
   const r = await actShown("report_preview", data);
   if (!r.ok || p !== cur() || alertBox || photos.length !== (d.photos || []).length || photos.some((x, i) => x !== d.photos[i]) || d.title !== data.title || d.text !== data.text || (bug && d.logs) !== data.logs) return;
   ask({ title: bug ? (d.logs ? t("Logs are being sent") : t("Logs are off")) : t("Review"),
-    message: t("Review and submit on GitHub. Issues are public."), ok: t("Continue on GitHub"),
+    message: t("Write the title and description in English.") + " " + t("Review and submit on GitHub. Issues are public."),
+    ok: t("Continue on GitHub"),
     html: `<pre class="preview" dir="auto">${esc(r.preview)}</pre>`,
     run: () => openReport(p, data, photos, r.token) });
 }

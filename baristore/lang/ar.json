@@ -258,6 +258,7 @@
  "Clear stored IPAs?": "مسح ملفات IPA المحفوظة؟",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "يحذف ملف IPA الذي يحتفظ به BariStore لكل تطبيق مثبّت. تبقى التطبيقات، لكن بلا ملفات IPA: ينتظر حد الذاكرة المتزايد أو الأيقونة الجديدة التحديث التالي، والشهادة الجديدة تنزّل التطبيق مرة أخرى، وملف IPA الذي أضفته يجب إضافته مرة أخرى.",
  "Running checks (network, tunnel, Apple sign-in)…": "جارٍ إجراء الفحوص (الشبكة، النفق، تسجيل الدخول إلى Apple)…",
+ "Write the title and description in English.": "اكتب العنوان والوصف باللغة الإنجليزية.",
  "What did you do, what happened, and what did you expect?": "ماذا فعلت، وماذا حدث، وماذا كنت تتوقع؟",
  "What would you like BariStore to do, and why?": "ماذا تريد أن يفعل BariStore، ولماذا؟",
  "Title": "العنوان",

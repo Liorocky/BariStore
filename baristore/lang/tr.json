@@ -258,6 +258,7 @@
  "Clear stored IPAs?": "Saklanan IPA'lar temizlensin mi?",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "Kayıtlı IPA’lar silinir. Uygulamalar kalır. Elle eklenen IPA’ları tekrar eklemeniz gerekir. Simge ve bellek değişiklikleri sonraki güncellemeyi bekler. Sertifika değişirse IPA yeniden indirilir.",
  "Running checks (network, tunnel, Apple sign-in)…": "Denetimler yapılıyor (ağ, tünel, Apple girişi)…",
+ "Write the title and description in English.": "Başlığı ve açıklamayı İngilizce yazın.",
  "What did you do, what happened, and what did you expect?": "Ne yaptınız, ne oldu ve ne bekliyordunuz?",
  "What would you like BariStore to do, and why?": "BariStore'un ne yapmasını istersiniz ve neden?",
  "Title": "Başlık",

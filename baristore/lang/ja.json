@@ -258,6 +258,7 @@
  "Clear stored IPAs?": "保存されたIPAを消去しますか？",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "BariStoreがインストール済みAppごとに保存しているIPAを削除します。Appは残りますがIPAはなくなります：メモリ制限の引き上げや新しいアイコンは次回のアップデートまで待ち、新しい証明書ではAppが再ダウンロードされ、自分で追加したIPAはもう一度追加する必要があります。",
  "Running checks (network, tunnel, Apple sign-in)…": "チェックを実行中（ネットワーク、トンネル、Appleへのサインイン）…",
+ "Write the title and description in English.": "タイトルと説明は英語で入力してください。",
  "What did you do, what happened, and what did you expect?": "何をして、何が起き、何を期待していましたか？",
  "What would you like BariStore to do, and why?": "BariStoreに何をしてほしいですか？その理由は？",
  "Title": "タイトル",
