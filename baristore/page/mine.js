@@ -23,6 +23,7 @@ function mineRow(i) {
 function refreshApp(id, name) { haptic(); act("refresh", { bundle_id: id, name }).then((r) => { if (!r.ok) toast(r.message, true); }); }
 VIEWS.home_apps = (p) => {
   const list = (S.installed || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const other = S.other_apps || [];
   const n = updatesCount();
   const banner = n ? `<button class="banner" onclick="push({kind:'updates'})">${ic("update")}<span class="grow">${plural(n, "update available", "updates available")}</span>${chev()}</button>`
     : `<button class="banner quiet" onclick="push({kind:'updates'})">${ic("update")}<span class="grow">${t("Updates")}</span>${chev()}</button>`;
@@ -32,11 +33,23 @@ VIEWS.home_apps = (p) => {
       ${sq("refresh", COLOURS.green)}<span class="grow t ell">${t("Refresh all")}</span></button>` : "";
   return `<div class="large"><h1>${t("My Apps")}</h1></div>${banner}
     <div class="card apps mine" style="margin-top:12px">${refresh}${batched(list, p, (i) => `<div class="li tap" data-id="${esc(i.bundle_id)}">${mineRow(i)}</div>`)
-      || `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`}${lcOnDevice() || S.lc_links?.length ? lcRow() : ""}${moduleFolders()}</div>
+      || (other.length ? "" : `<div class="empty">${t("Apps you install from BariStore appear here.")}<br>${freeTeam() ? t("A free Apple ID keeps them for 7 days: refresh them before that.") : t("Refresh them before they expire.")}</div>`)}${lcOnDevice() || S.lc_links?.length ? lcRow() : ""}${moduleFolders()}</div>
     ${list.length ? foot(t("Touch and hold an app for more.")) : ""}
+    ${other.length ? otherApps(other, p.otherOpen) : ""}
     ${S.setup.signed_in ? `<div class="card ics" style="margin-top:${list.length ? 14 : 24}px">${navRow("push({kind:'appids'})", sq("idc", COLOURS.teal), t("App IDs"),
       S.app_ids?.list && S.app_ids.free ? t("{0} of {1} left", S.app_ids.left, S.app_ids.max) : "")}</div>` : ""}`;
 };
+/** Device matches without an installation record have no refresh or delete actions. */
+function otherApps(apps, open) {
+  return `<div class="card" style="margin-top:14px">
+    <button class="li tap" aria-expanded="${!!open}" onclick="toggleSection(this,'otherOpen')">
+      ${sq("grid", COLOURS.indigo)}<span class="grow t">${t("Also on this device")}</span>
+      <span class="val">${apps.length}</span>${ic("right", "chev turn" + (open ? " on" : ""))}</button>
+    ${open ? `<div class="open">${apps.map((a) =>
+      `<div class="li"><div class="grow"><div class="ell b" dir="auto">${esc(a.name || a.bundle_id)}</div>
+        <div class="ell muted small" dir="ltr">${esc(a.bundle_id)}</div></div></div>`).join("")}</div>` : ""}</div>
+    ${open ? foot(t("Reinstall with the same App ID to register in BariStore.")) : ""}`;
+}
 /** My Apps › In LiveContainer: its count, or how many have an update. */
 function lcRow() {
   const apps = S.lc_apps?.apps || [], ups = apps.filter((a) => a.update).length;

@@ -1,4 +1,6 @@
 {
+ "Also on this device": "このデバイス上のほかのアプリ",
+ "Reinstall with the same App ID to register in BariStore.": "BariStore に登録するには、同じ App ID で再インストールしてください。",
  "Sign in again": "再度サインイン",
  "Apple did not return the current developer team. Your session was not replaced.": "Apple から現在の開発チームの情報が返されませんでした。セッションは変更されていません。",
  "Try other servers": "ほかのサーバーを試す",
