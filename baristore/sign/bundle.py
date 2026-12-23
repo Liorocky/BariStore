@@ -704,6 +704,7 @@ def _sign(ipa, plan, packing, progress):
     for path, data in plan.add_files:
         ipa.put(path, data)
     bundles = ipa.bundles()
+    watchkit = _watchkit_edits(bundles, plan)
     # Identifier rewrites and Info.plist edits first: parents seal children.
     for b in bundles:
         info = dict(b.info)
@@ -716,6 +717,9 @@ def _sign(ipa, plan, packing, progress):
                 info["BGTaskSchedulerPermittedIdentifiers"] = [
                     t.replace(b.id, s.new_id, 1) if isinstance(t, str) else t for t in tasks]
             b.id = s.new_id
+            changed = True
+        for key, value in watchkit.get(b.dir, {}).items():
+            info[key] = value
             changed = True
         edits = plan.info_edits.get(b.dir)
         if edits:
@@ -777,6 +781,46 @@ def _sign(ipa, plan, packing, progress):
         done += len(level)
         progress(done, total)
     verify(ipa)
+
+
+def _watchkit_edits(bundles, plan):
+    """WatchKit cross-bundle references, with the identifiers their targets
+    receive in this signing."""
+    out = {}
+    for bundle in bundles:
+        for key in ("WKCompanionAppBundleIdentifier", "WKAppBundleIdentifier"):
+            target = _watchkit_target(bundle, key, bundles)
+            if target is None:
+                continue
+            value = plan.bundles[target.dir].new_id if target.dir in plan.bundles else target.id
+            if bundle.info.get(key) != value:
+                out.setdefault(bundle.dir, {})[key] = value
+    return out
+
+
+def _watchkit_target(bundle, key, bundles):
+    """The app a WatchKit reference names: the enclosing iOS app for
+    WKCompanionAppBundleIdentifier, or the Watch App for
+    WKAppBundleIdentifier. The old value establishes the relation; directory
+    ancestry identifies the target in an IPA whose reference is already stale."""
+    reference = bundle.info.get(key)
+    if not isinstance(reference, str):
+        return None
+    apps = [b for b in bundles if b.kind == APP and b.dir != bundle.dir]
+    enclosing = sorted((b for b in apps if bundle.dir.startswith(b.dir + "/")), key=lambda b: b.depth(), reverse=True)
+    watch = lambda b: b.info.get("WKWatchKitApp") is True or \
+        isinstance(b.info.get("WKCompanionAppBundleIdentifier"), str)
+    if key == "WKCompanionAppBundleIdentifier":
+        choices = ([b for b in enclosing if b.id == reference and not watch(b)],
+                   [b for b in enclosing if b.id == reference],
+                   [b for b in enclosing if not watch(b)])
+    else:
+        exact = [b for b in apps if b.id == reference and watch(b)]
+        nested = [b for b in enclosing if watch(b)]
+        main = enclosing[-1] if enclosing else None
+        related = [b for b in apps if watch(b) and (main is None or b.dir.startswith(main.dir + "/"))]
+        choices = exact, nested, [b for b in apps if b.id == reference], related
+    return next((c[0] for c in choices if len(c) == 1), None)
 
 
 def _with_own_keychain_groups(entitlements, own):

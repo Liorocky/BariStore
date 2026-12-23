@@ -236,6 +236,63 @@ class Bundles(unittest.TestCase):
                 self.assertEqual(res["files2"]["SC_Info/Manifest.plist"]["hash2"], hashlib.sha256(data).digest())
         helpers.rmtree(d)
 
+    def test_watchkit_identifiers_follow_rewritten_bundles(self):
+        """A watch app points to its iOS app's final identifier and a WatchKit
+        extension to its watch app's final identifier. Plain IPAs gain none."""
+        main = "Payload/A.app"
+        watch = main + "/Watch/A Watch.app"
+        extension = watch + "/PlugIns/A Watch Extension.appex"
+        old = {"main": "com.example.a", "watch": "com.example.a.watchkitapp",
+               "extension": "com.example.a.watchkitapp.watchkitextension"}
+        new = {"main": "com.example.a.TEAM", "watch": "com.example.a.TEAM.watchkitapp",
+               "extension": "com.example.a.TEAM.watchkitapp.watchkitextension"}
+        roots = {"main": main, "watch": watch, "extension": extension}
+        cases = (
+            ("plain", ("main",), ()),
+            ("watch app", ("main", "watch"), (("watch", "WKCompanionAppBundleIdentifier", "main"),)),
+            ("watch extension", ("main", "watch", "extension"),
+             (("watch", "WKCompanionAppBundleIdentifier", "main"),
+              ("extension", "WKAppBundleIdentifier", "watch"))),
+        )
+        for label, present, references in cases:
+            with self.subTest(label):
+                files = []
+                for role in present:
+                    directory, executable = roots[role], "Executable"
+                    extra = {"WKWatchKitApp": True} if role == "watch" else {}
+                    for owner, key, target in references:
+                        if owner == role:
+                            extra[key] = old[target]
+                    files.extend([
+                        (directory + "/Info.plist", info(old[role], executable, extra), 0o644),
+                        (directory + "/" + executable, macho(0x8000), 0o755),
+                    ])
+                d = scratch("watchkit")
+                src, out = os.path.join(d, "in.ipa"), os.path.join(d, "out.ipa")
+                make_ipa(src, files)
+                ipa = bundle.Ipa(src)
+                signing = lambda identifier: bundle.Signing(
+                    identifier, b"profile", {"application-identifier": "TEAM." + identifier})
+                plan = bundle.Plan(self.id, {roots[role]: signing(new[role]) for role in present})
+                ipa.write(bundle.sign(ipa, plan, out))
+                with zipfile.ZipFile(out) as z:
+                    infos = {role: plistlib.loads(z.read(roots[role] + "/Info.plist")) for role in present}
+                    for role in present:
+                        self.assertEqual(infos[role]["CFBundleIdentifier"], new[role])
+                    expected = {owner: (key, new[target]) for owner, key, target in references}
+                    for role in present:
+                        if role in expected:
+                            key, value = expected[role]
+                            self.assertEqual(infos[role][key], value)
+                        else:
+                            self.assertNotIn("WKCompanionAppBundleIdentifier", infos[role])
+                            self.assertNotIn("WKAppBundleIdentifier", infos[role])
+                    if "extension" in present:
+                        resources = plistlib.loads(z.read(extension + "/_CodeSignature/CodeResources"))
+                        extension_info = z.read(extension + "/Info.plist")
+                        self.assertEqual(resources["files"]["Info.plist"], hashlib.sha1(extension_info).digest())
+                helpers.rmtree(d)
+
     def test_own_keychain_groups(self):
         """The keychain access groups a bundle came signed with join the
         profile's under this team, after them, those the profile allows
